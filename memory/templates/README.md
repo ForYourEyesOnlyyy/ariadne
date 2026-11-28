@@ -1,0 +1,44 @@
+# How this record works
+
+This folder records why the code is the way it is: decisions that are in force, and approaches that were tried and dropped. It does not describe what the code does.
+
+## Reading
+
+`INDEX.md` maps each area to the paths it covers. Before changing code under those paths, read the area's file. Follow a `Related:` id into another area file once, and no further.
+
+A change conflicts with the record when it repeats something under "Tried and dropped", reverses something under "In force", or adopts an alternative an entry lists as `Rejected:`. On a conflict, stop before changing any file. Show the entry by id with its recorded reason, say what conflicts, offer the choices with a recommendation, and wait. Going against an entry needs the user's agreement to that entry, named by id.
+
+## Writing
+
+Add an entry only when the decision is hard to reverse, would surprise a reader without context, and came from a real trade-off. Most changes add none. Propose the entry to the user before writing it.
+
+An entry under `## In force`:
+
+    ### <area>-<n>: <the decision in one sentence> (YYYY-MM-DD)
+    What: <what holds>
+    Why: <the reason>
+    Rejected: <each alternative, with its reason>
+    Related: <ids>
+    Source: <link to the spec, plan or PR it came from>
+
+An entry under `## Tried and dropped`:
+
+    ### <area>-<n>: <the approach> (dropped YYYY-MM-DD)
+    Tried: <what was tried>
+    Dropped because: <the reason>
+    Retry only if: <what would have to change>
+    Source: <link>
+
+`<n>` is the next unused number in that file. Ids are never reused or renumbered. An entry is at most 8 lines. `What`, `Why` and `Source` are required in force; `Tried` (or the original `What`), `Dropped because` and `Source` are required when dropped.
+
+## Changing an entry
+
+Nothing is deleted, and nothing is edited to say the opposite.
+
+- Replaced entirely: add the successor under In force with `Supersedes: <old id>`. Move the old entry under Tried and dropped with its id, its original lines, and a `Dropped because:` line.
+- Still holds for part of the code: narrow the old entry's `What:`, add the new entry, and give each a `Related:` to the other.
+- A dropped approach retried and kept: add a new entry under In force with `Supersedes: <dropped id>`, saying which `Retry only if` condition now holds. Add `Retried as: <new id>` to the dropped entry.
+
+To add an area, add a row to `INDEX.md` and a file with the two headings.
+
+The linter checks all of this at commit and says what to fix.
