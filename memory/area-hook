@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Claude Code hook: show an area's recorded decisions before the first edit in that area.
+
+Registered for three events (see templates/claude-settings.json):
+  PreToolUse on the edit tools   hold the edit once and print the area's entries
+  PostToolUse on Read            reading an area file counts as having seen it
+  SessionStart after compaction  forget what was seen, so entries are shown again
+Any failure lets the edit through: a broken record must never block work.
+"""
+
+import hashlib
+import json
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import areas  # noqa: E402
+
+RULE = """\
+If the change you are making repeats something under "Tried and dropped", reverses \
+something under "In force", or adopts an alternative listed as "Rejected": do not edit. \
+Show the user the entry by its id with its recorded reason, say what conflicts, offer the \
+choices with your recommendation, and wait. Going against an entry needs the user's \
+agreement to that entry, named by id.
+If nothing conflicts, repeat the edit; it will go through."""
+
+
+def state_file(root, event):
+    folder = os.environ.get("ARIADNE_STATE_DIR") or os.path.join(tempfile.gettempdir(), "ariadne-seen")
+    who = "{}|{}|{}".format(root, event.get("session_id", ""), event.get("agent_id", ""))
+    return os.path.join(folder, hashlib.sha1(who.encode()).hexdigest()[:16])
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return set(f.read().split("\n")) - {""}
+    except OSError:
+        return set()
+
+
+def save(path, seen):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("\n".join(sorted(seen)))
+
+
+def main():
+    event = json.load(sys.stdin)
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or areas.repo_root(event.get("cwd") or os.getcwd())
+    root = os.path.realpath(root)
+    folder = areas.areas_dir(root)
+    index = os.path.join(root, folder, "INDEX.md")
+    if not os.path.exists(index):
+        return 0
+    state = state_file(root, event)
+    kind = event.get("hook_event_name")
+
+    if kind == "SessionStart":
+        if event.get("source") == "compact" and os.path.exists(state):
+            os.remove(state)
+        return 0
+
+    tool_input = event.get("tool_input") or {}
+    target = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not target:
+        return 0
+    path = os.path.relpath(os.path.realpath(os.path.join(root, target)), root)
+    if path.startswith(".."):
+        return 0
+    in_record = path.startswith(folder + "/")
+
+    if kind == "PostToolUse":
+        if in_record:
+            save(state, load(state) | {os.path.basename(path)})
+        return 0
+    if kind != "PreToolUse" or in_record:
+        return 0
+
+    seen = load(state)
+    unseen = [r.file for r in areas.parse_index(index) if r.matches(path) and r.file not in seen]
+    if not unseen:
+        return 0
+    shown = []
+    for file in dict.fromkeys(unseen):
+        area = areas.parse_area(os.path.join(root, folder, file))
+        if area.entries:
+            shown.append("From {}/{}:\n\n{}".format(
+                folder, file, areas.render_entries(os.path.join(root, folder, file))))
+    save(state, seen | set(unseen))
+    if not shown:
+        return 0
+    sys.stderr.write(
+        "Ariadne: {} is in an area with recorded decisions you have not read in this session. "
+        "This edit was held once so that you read them first.\n\n{}\n\n{}\n".format(
+            path, "\n\n".join(shown), RULE))
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        sys.exit(0)

@@ -1,0 +1,147 @@
+"""Parsing shared by the Ariadne memory scripts: the index, area files, path globs."""
+
+import os
+import re
+import subprocess
+
+DEFAULT_AREAS = "docs/areas"
+SECTIONS = ("In force", "Tried and dropped")
+FIELDS = (
+    "What", "Why", "Rejected", "Supersedes", "Related", "Source",
+    "Tried", "Dropped because", "Retry only if", "Retried as",
+)
+
+_HEADING = re.compile(r"^### (\S+): (.+?)\s*$")
+_DATED = re.compile(r"^(.*) \((dropped )?(\d{4}-\d{2}-\d{2})\)$")
+_FIELD = re.compile(r"^([A-Z][A-Za-z ]*): ?(.*)$")
+_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def repo_root(start):
+    """The git top level containing `start`, or `start` itself outside a repository."""
+    p = subprocess.run(
+        ["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True
+    )
+    return p.stdout.strip() if p.returncode == 0 else os.path.abspath(start)
+
+
+def areas_dir(root):
+    """The areas folder, relative to root: `areas:` in .ariadne/config.yaml, else the default."""
+    try:
+        with open(os.path.join(root, ".ariadne", "config.yaml")) as f:
+            for line in f:
+                m = re.match(r"^areas:\s*(\S+)", line)
+                if m:
+                    return m.group(1).strip("\"'").rstrip("/")
+    except OSError:
+        pass
+    return DEFAULT_AREAS
+
+
+def glob_regex(glob):
+    """`**` crosses folders, `*` and `?` stay inside one path segment."""
+    out, i = "", 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif glob.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif glob[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif glob[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(glob[i]), i + 1
+    return re.compile(out + r"\Z")
+
+
+def split_list(text):
+    return [item.strip() for item in text.split(",") if item.strip()]
+
+
+class Row:
+    """One index row: an area file, its request terms and its path globs."""
+
+    def __init__(self, line, file, terms, globs):
+        self.line, self.file, self.terms, self.globs = line, file, terms, globs
+
+    def matches(self, path):
+        return any(glob_regex(g).match(path) for g in self.globs)
+
+
+def parse_index(path):
+    rows = []
+    with open(path) as f:
+        for number, line in enumerate(f, 1):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if not line.startswith("|") or len(cells) < 3:
+                continue
+            if cells[0] == "Area" or set(cells[0]) <= set("-: "):
+                continue
+            link = _LINK.search(cells[0])
+            rows.append(Row(number, link.group(1) if link else cells[0],
+                            split_list(cells[1]), split_list(cells[2])))
+    return rows
+
+
+class Entry:
+    def __init__(self, line, section, id, heading):
+        self.line, self.section, self.id = line, section, id
+        dated = _DATED.match(heading)
+        self.title = dated.group(1) if dated else heading
+        self.dated = bool(dated)
+        self.dropped_date = bool(dated and dated.group(2))
+        self.fields = {}
+        self.unknown = []
+        self.lines = []
+
+
+class Area:
+    def __init__(self):
+        self.sections = []  # (line, name) for every "## " heading
+        self.entries = []
+        self.bad_headings = []  # (line, text) for "### " lines that are not entries
+
+
+def parse_area(path):
+    area, section, entry, field = Area(), None, None, None
+    with open(path) as f:
+        for number, raw in enumerate(f, 1):
+            line = raw.rstrip("\n")
+            if line.startswith("## "):
+                section, entry = line[3:].strip(), None
+                area.sections.append((number, section))
+            elif line.startswith("### "):
+                m = _HEADING.match(line)
+                if not m or section is None:
+                    area.bad_headings.append((number, line))
+                    entry = None
+                    continue
+                entry, field = Entry(number, section, m.group(1), m.group(2)), None
+                area.entries.append(entry)
+            elif entry is not None and line.strip():
+                entry.lines.append(line)
+                m = _FIELD.match(line)
+                if m and m.group(1) in FIELDS:
+                    field = m.group(1)
+                    entry.fields[field] = m.group(2)
+                elif m and len(m.group(1).split()) <= 3:
+                    entry.unknown.append(m.group(1))
+                elif field is not None:
+                    entry.fields[field] += " " + line.strip()
+                else:
+                    entry.unknown.append(line.strip()[:30])
+    return area
+
+
+def source_links(text):
+    """Relative file links in a Source line; URLs are left alone."""
+    return [t for t in _LINK.findall(text) if "://" not in t and not t.startswith("#")]
+
+
+def render_entries(path):
+    """The text of an area file from its first section on, for showing to an agent."""
+    with open(path) as f:
+        text = f.read()
+    start = text.find("\n## ")
+    return text[start + 1:].strip() if start >= 0 else text.strip()

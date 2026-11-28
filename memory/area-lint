@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Check the record of decisions under the areas folder. Exit 1 and say what to fix.
+
+Run by git at commit and by CI; nobody needs to call it by hand.
+Usage: area-lint [--root DIR]
+"""
+
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import areas  # noqa: E402
+
+MAX_LINES = 8
+IGNORED = ("INDEX.md", "README.md")
+
+
+def repo_files(root):
+    p = subprocess.run(
+        ["git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard"],
+        capture_output=True, text=True,
+    )
+    if p.returncode == 0:
+        return [f for f in p.stdout.splitlines() if os.path.exists(os.path.join(root, f))]
+    found = []
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        found += [os.path.relpath(os.path.join(folder, n), root) for n in names]
+    return found
+
+
+def lint(root):
+    folder = areas.areas_dir(root)
+    index = os.path.join(root, folder, "INDEX.md")
+    if not os.path.exists(index):
+        return []
+    problems = []
+
+    def say(file, line, text):
+        problems.append(f"{folder}/{file}:{line}: {text}")
+
+    files = repo_files(root)
+    rows = areas.parse_index(index)
+    on_disk = sorted(
+        n for n in os.listdir(os.path.join(root, folder))
+        if n.endswith(".md") and n not in IGNORED
+    )
+    listed = set()
+    for row in rows:
+        if row.file in listed:
+            say("INDEX.md", row.line, f"{row.file} has a second row. Fix: merge the two rows.")
+        listed.add(row.file)
+        if row.file not in on_disk:
+            say("INDEX.md", row.line,
+                f"{row.file} does not exist. Fix: create it with the two headings, or remove the row.")
+        if not row.terms:
+            say("INDEX.md", row.line, "Terms is empty. Fix: list the words a request about this area would use.")
+        if not row.globs:
+            say("INDEX.md", row.line, "Paths is empty. Fix: list the path globs this area covers.")
+        for glob in row.globs:
+            pattern = areas.glob_regex(glob)
+            if not any(pattern.match(f) for f in files):
+                say("INDEX.md", row.line,
+                    f"{glob} matches no file. Fix: update the glob to where the code is now.")
+    for name in on_disk:
+        if name not in listed:
+            say(name, 1, "no row in INDEX.md. Fix: add a row with its terms and paths.")
+
+    parsed = {name: areas.parse_area(os.path.join(root, folder, name)) for name in on_disk}
+    by_id = {}
+    for name, area in parsed.items():
+        for entry in area.entries:
+            by_id.setdefault(entry.id, (name, entry))
+
+    for name, area in parsed.items():
+        stem = name[:-3]
+        names = [s for _, s in area.sections]
+        for wanted in areas.SECTIONS:
+            if wanted not in names:
+                say(name, 1, f'no "## {wanted}" heading. Fix: add it, even if empty.')
+        for line, section in area.sections:
+            if section not in areas.SECTIONS:
+                say(name, line,
+                    f'"## {section}" is not a section of an area file. Fix: remove it; only '
+                    '"## In force" and "## Tried and dropped" are allowed.')
+        for line, text in area.bad_headings:
+            say(name, line, f'"{text}" is not an entry heading. Fix: "### {stem}-<n>: <title> (YYYY-MM-DD)".')
+        for entry in area.entries:
+            if entry.section not in areas.SECTIONS:
+                continue
+            dropped = entry.section == "Tried and dropped"
+
+            def bad(text, entry=entry):
+                say(name, entry.line, f"{entry.id}: {text}")
+
+            if by_id[entry.id][1] is not entry:
+                first = by_id[entry.id][0]
+                bad(f"id already used in {first}. Fix: give this entry the next unused number.")
+            prefix, _, number = entry.id.rpartition("-")
+            if prefix != stem or not number.isdigit():
+                bad(f"ids in this file are {stem}-<n>. Fix: rename the id.")
+            if dropped and not entry.dropped_date:
+                bad("heading must end with (dropped YYYY-MM-DD).")
+            elif not dropped and (not entry.dated or entry.dropped_date):
+                bad("heading must end with (YYYY-MM-DD).")
+            required = ["Dropped because", "Source"] if dropped else ["What", "Why", "Source"]
+            for field in required:
+                if not entry.fields.get(field, "").strip():
+                    bad(f'no "{field}:" line. Fix: add it.')
+            if dropped and not (entry.fields.get("Tried") or entry.fields.get("What")):
+                bad('no "Tried:" line. Fix: add it (a moved entry may keep its "What:" instead).')
+            for label in entry.unknown:
+                bad(f'"{label}" is not a field. Fix: use one of {", ".join(areas.FIELDS)}.')
+            if len(entry.lines) > MAX_LINES:
+                bad(f"{len(entry.lines)} lines, the limit is {MAX_LINES} lines. "
+                    "Fix: shorten it and leave the detail in the source it links to.")
+            for field in ("Related", "Supersedes", "Retried as"):
+                for target in areas.split_list(entry.fields.get(field, "")):
+                    if target not in by_id:
+                        bad(f"{field} points to {target}, which does not exist. Fix: use an existing id or remove it.")
+            for target in areas.split_list(entry.fields.get("Supersedes", "")):
+                if target in by_id and by_id[target][1].section != "Tried and dropped":
+                    bad(f"Supersedes {target}, but {target} is not under Tried and dropped. Fix: move {target} there.")
+            for target in areas.split_list(entry.fields.get("Retried as", "")):
+                back = areas.split_list(by_id[target][1].fields.get("Supersedes", "")) if target in by_id else [entry.id]
+                if entry.id not in back:
+                    bad(f'Retried as {target}, but {target} has no "Supersedes: {entry.id}". Fix: add it to {target}.')
+            for link in areas.source_links(entry.fields.get("Source", "")):
+                target = os.path.normpath(os.path.join(root, folder, link.split("#")[0]))
+                if not os.path.exists(target):
+                    bad(f"Source links to {link}, which does not exist. Fix: correct the link.")
+    return problems
+
+
+def main(argv):
+    root = argv[argv.index("--root") + 1] if "--root" in argv else areas.repo_root(os.getcwd())
+    problems = lint(root)
+    for problem in problems:
+        print(problem)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
