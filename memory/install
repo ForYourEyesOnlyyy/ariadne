@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Install the Ariadne memory module into a repository. Run once by onboarding; safe to repeat.
+
+Usage: install <repo-root> [--areas DIR]
+
+Copies the hook and the linter to .ariadne/bin, creates the areas folder with an empty
+index, registers the hook in .claude/settings.json and the linter as git's pre-commit.
+It never overwrites an existing index, area file, setting or git hook.
+"""
+
+import json
+import os
+import shutil
+import stat
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+PRE_COMMIT = '#!/bin/sh\nexec python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"\n'
+
+
+def main(argv):
+    root = os.path.abspath(argv[0])
+    areas = argv[argv.index("--areas") + 1].rstrip("/") if "--areas" in argv else "docs/areas"
+
+    bin_dir = os.path.join(root, ".ariadne", "bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    for name in ("area-hook", "area-lint", "areas.py"):
+        shutil.copy(os.path.join(HERE, name), os.path.join(bin_dir, name))
+    with open(os.path.join(root, ".ariadne", ".gitignore"), "w") as f:
+        f.write("work/\n")
+    if areas != "docs/areas":
+        with open(os.path.join(root, ".ariadne", "config.yaml"), "w") as f:
+            f.write("areas: {}\n".format(areas))
+
+    os.makedirs(os.path.join(root, areas), exist_ok=True)
+    for name in ("INDEX.md", "README.md"):
+        target = os.path.join(root, areas, name)
+        if not os.path.exists(target):
+            shutil.copy(os.path.join(HERE, "templates", name), target)
+
+    settings_path = os.path.join(root, ".claude", "settings.json")
+    settings = {}
+    if os.path.exists(settings_path):
+        with open(settings_path) as f:
+            settings = json.load(f)
+    with open(os.path.join(HERE, "templates", "claude-settings.json")) as f:
+        wanted = json.load(f)["hooks"]
+    hooks = settings.setdefault("hooks", {})
+    changed = False
+    for event, groups in wanted.items():
+        present = json.dumps(hooks.get(event, []))
+        for group in groups:
+            if "area-hook" not in present:
+                hooks.setdefault(event, []).append(group)
+                changed = True
+    if changed:
+        os.makedirs(os.path.dirname(settings_path), exist_ok=True)
+        with open(settings_path, "w") as f:
+            json.dump(settings, f, indent=2)
+            f.write("\n")
+
+    print("Installed the memory module: .ariadne/bin, {}/, .claude/settings.json".format(areas))
+    git_hook = os.path.join(root, ".git", "hooks", "pre-commit")
+    if not os.path.isdir(os.path.join(root, ".git")):
+        print("Not a git checkout with its own .git folder: add the linter to pre-commit or CI by hand.")
+    elif os.path.exists(git_hook):
+        with open(git_hook) as f:
+            existing = f.read()
+        if "area-lint" not in existing:
+            print('A pre-commit hook already exists and was left alone. Add this line to it or to CI:\n'
+                  '  python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"')
+    else:
+        os.makedirs(os.path.dirname(git_hook), exist_ok=True)
+        with open(git_hook, "w") as f:
+            f.write(PRE_COMMIT)
+        os.chmod(git_hook, os.stat(git_hook).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        print("Installed the linter as .git/hooks/pre-commit (local to this clone; add it to CI for everyone).")
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1:]))

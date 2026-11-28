@@ -4,6 +4,7 @@
 Registered for three events (see templates/claude-settings.json):
   PreToolUse on the edit tools   hold the edit once and print the area's entries
   PostToolUse on Read            reading an area file counts as having seen it
+  PostToolUse on the edit tools  after an edit to the record, run the linter and report
   SessionStart after compaction  forget what was seen, so entries are shown again
 Any failure lets the edit through: a broken record must never block work.
 """
@@ -11,6 +12,7 @@ Any failure lets the edit through: a broken record must never block work.
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -72,9 +74,17 @@ def main():
     in_record = path.startswith(folder + "/")
 
     if kind == "PostToolUse":
-        if in_record:
-            save(state, load(state) | {os.path.basename(path)})
-        return 0
+        if not in_record:
+            return 0
+        save(state, load(state) | {os.path.basename(path)})
+        if event.get("tool_name") == "Read":
+            return 0
+        lint = os.path.join(os.path.dirname(os.path.realpath(__file__)), "area-lint")
+        checked = subprocess.run([sys.executable, lint, "--root", root], capture_output=True, text=True)
+        if checked.returncode != 1:
+            return 0
+        sys.stderr.write("Ariadne: the record does not pass its checks yet.\n" + checked.stdout)
+        return 2
     if kind != "PreToolUse" or in_record:
         return 0
 
