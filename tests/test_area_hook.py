@@ -86,6 +86,17 @@ class HookCase(unittest.TestCase):
         self.assertEqual(self.edit("src/storage/json_store.py"), (0, ""))
         self.assertEqual(self.edit("src/cli.py")[0], 2)
 
+    def test_an_edit_to_the_record_is_linted(self):
+        self.write("docs/specs/storage.md", "spec\n")
+        self.write("src/models.py", "")
+        self.assertEqual(self.run_hook("PostToolUse", "Edit", "docs/areas/cli.md"), (0, ""))
+        self.write("docs/areas/cli.md", CLI.replace("Source: PR 7\n", ""))
+        code, err = self.run_hook("PostToolUse", "Edit", "docs/areas/cli.md")
+        self.assertEqual(code, 2)
+        self.assertIn('cli-1: no "Source:" line', err)
+        self.assertEqual(self.run_hook("PostToolUse", "Read", "docs/areas/cli.md"), (0, ""))
+        self.assertEqual(self.run_hook("PostToolUse", "Edit", "src/cli.py"), (0, ""))
+
     def test_paths_outside_any_area_pass(self):
         self.assertEqual(self.edit("README.md"), (0, ""))
         self.assertEqual(self.edit("/etc/hosts"), (0, ""))

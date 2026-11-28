@@ -117,7 +117,7 @@ When a change goes against an entry with the user's agreement, the edit is one o
 
 ### 4.4 The linter
 
-The first design linted plans because a written rule had been ignored. The record gets the same treatment. The linter fails on: a duplicate id; a `Related:`, `Supersedes:` or `Source:` that does not resolve; a missing required field; an entry over the length limit; an area file with no index row or a row with no file; a glob that matches no file in the repository (the code moved and the area went stale). Onboarding installs it as a pre-commit check, and it can run in CI.
+The first design linted plans because a written rule had been ignored. The record gets the same treatment. The linter fails on: a duplicate id; a `Related:`, `Supersedes:` or `Source:` that does not resolve; a missing required field; an entry over the length limit; an area file with no index row or a row with no file; a glob that matches no file in the repository (the code moved and the area went stale). It runs in three places without being called: the hook runs it right after an agent edits the record and hands back what to fix, git runs it at commit, and it can run in CI.
 
 ## 5. Recall
 
@@ -332,14 +332,14 @@ Ariadne's design is kept away from Stadion's concrete tasks, so the skill does n
 ## 12. Packaging
 
 ```
-skills/ariadne/SKILL.md            the pipeline: prior work, conflicts, modes, roles
-skills/ariadne/references/         one file per full-mode step; the record format
-skills/ariadne/prompts/            executor, checker, verifier, reviewer, scout
+skills/ariadne/SKILL.md            the pipeline: prior work, conflicts, modes, roles, recording, catch-up
+skills/ariadne/references/         one file per full-mode step: clarify, note, check, execute, verify
+skills/ariadne/prompts/            executor, checker, verifier, reviewer (three lenses), scout
 skills/ariadne/scripts/            note-lint, review-package
-memory/                            the hook and the linter, copied into a repository by onboarding
-skills/ariadne-onboard/            SKILL.md, distil brief, index and area templates
+skills/ariadne-onboard/            SKILL.md, distil brief
+memory/                            the hook, the linter, the installer and templates, copied into a repository by onboarding
 agents/                            thin named agents per role
-tests/                             tests for the scripts
+tests/                             tests for the scripts and the skill files' size limits
 plugin manifest, README, CHANGELOG
 ```
 

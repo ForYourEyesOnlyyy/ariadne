@@ -1,0 +1,11 @@
+{
+  "name": "ariadne",
+  "owner": { "name": "Max Martyshov" },
+  "plugins": [
+    {
+      "name": "ariadne",
+      "source": "./",
+      "description": "A development pipeline for coding agents that reads the project's recorded decisions before it builds and updates them when it finishes."
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Write a diff package for a reviewer: what changed between two commits.
+# Usage: review-package <base> <head> <out-file> [-- <path>...]
+set -eu
+
+if [ $# -lt 3 ]; then
+  echo "usage: review-package <base> <head> <out-file> [-- <path>...]" >&2
+  exit 2
+fi
+base=$1 head=$2 out=$3
+shift 3
+[ "${1:-}" = "--" ] && shift
+
+base_sha=$(git rev-parse --verify "$base^{commit}")
+head_sha=$(git rev-parse --verify "$head^{commit}")
+mkdir -p "$(dirname "$out")"
+
+if [ $# -eq 0 ]; then
+  set -- . ':(exclude).ariadne'
+fi
+
+{
+  echo "# Review package"
+  echo "base: $base_sha"
+  echo "head: $head_sha"
+  echo
+  echo "## Commits"
+  git log --oneline "$base_sha..$head_sha" -- "$@"
+  echo
+  echo "## Files"
+  git diff --stat "$base_sha" "$head_sha" -- "$@"
+  echo
+  echo "## Diff"
+  git diff "$base_sha" "$head_sha" -- "$@"
+} > "$out"
+
+echo "$out: $(wc -l < "$out" | tr -d ' ') lines"
