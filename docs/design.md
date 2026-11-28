@@ -31,6 +31,7 @@ The earlier Ariadne was measured once each on two memory tasks and failed both: 
 | Only the building agent judges conflicts | The checker and verifier read the touched areas' entries too |
 | A Changes log and an `Updated:` line in every area file | Dropped; `git log -- <paths>` gives that history without merge conflicts |
 | Paths listed in both the index and the area file | Paths live only in the index |
+| The memory is described in the skill and maintained by the model | The memory is a module in the repository; a script does the mechanical work and the model only judges and writes |
 | Measured once, at the end | The record and hook are measured on their own as soon as they exist, then the whole pipeline |
 
 ## 3. Principles
@@ -47,11 +48,35 @@ The earlier Ariadne was measured once each on two memory tasks and failed both: 
 - **Plans hold no code, and review effort follows risk.** Both carried over from v1, both enforced mechanically where possible.
 - **Measured, not asserted.** Section 9 says how.
 
-## 4. The record
+## 4. The memory module
+
+The memory is a module that lives in the repository, not in the skill. It is the area files, one script with a few commands, and the hook. Onboarding installs it. It works with no skill loaded, for any agent or person, and the pipeline is one user of it. The pipeline touches it at three points only: prior work reads, the change note proposes, record writes.
+
+The model does the judgement and the script does everything else. This matters most for weaker models, which follow "run this command" far more reliably than a page of format rules.
+
+| Done by the script | Left to the model |
+|---|---|
+| Matching paths and request wording to areas; following `Related:` one hop | Deciding whether a request conflicts with an entry |
+| Allocating ids, placing an entry under the right heading, formatting it | Deciding whether a decision passes the entry gate |
+| The three override moves (section 4.3) | Writing the few lines of an entry |
+| Checking links, length, required fields, stale globs | Distilling a source document into proposed entries |
+| Holding the first unseen edit in an area (the hook) | |
+
+Commands of the one script, `area`:
+
+- `area recall <path>…` or `area recall --request "<text>"` prints the matching entries, including one hop of `Related:`. Prior work is this one command. The hook calls the same code.
+- `area propose` takes the fields of an entry and writes it to a pending file, without touching the record. Its variants `--supersedes <id>`, `--narrows <id>` and `--retries <id>` carry the override moves.
+- `area apply` writes the approved pending entries into the area files: ids, headings, moved entries, back-links. Then it lints.
+- `area lint` checks the whole record.
+- `area new <name> --terms … --paths …` adds an area and its index row.
+
+The files stay plain markdown and can be edited by hand; `area lint` catches a hand edit that breaks the format. The commands are for the agent, so there is still nothing for a person to learn.
+
+### 4.1 The files
 
 Two kinds of file in `docs/areas/` (configurable with one key, `areas:`, in `.ariadne/config.yaml`).
 
-### The index: `docs/areas/INDEX.md`
+#### The index: `docs/areas/INDEX.md`
 
 One row per area. It is the only place paths are listed.
 
@@ -63,7 +88,7 @@ One row per area. It is the only place paths are listed.
 
 It is matched two ways: file paths against the globs (by the hook, mechanically) and the wording of a request against the terms (by the agent, as an early check). The first is the one that is relied on, because a request's wording often matches nothing while its files do.
 
-### An area file: `docs/areas/<area>.md`
+#### An area file: `docs/areas/<area>.md`
 
 ```markdown
 # Storage
@@ -84,7 +109,7 @@ Retry only if: …
 Source: …
 ```
 
-Rules:
+### 4.2 Rules
 
 - An entry is about six lines. The detail stays in the source document, which the entry links to.
 - Ids are `<area>-<n>`, never reused and never renumbered, because other entries point at them.
@@ -92,17 +117,17 @@ Rules:
 - `Supersedes:` links a successor to the entry it replaced.
 - `Source:` is required. An entry with no source is a guess.
 
-### Overrides
+### 4.3 Overrides
 
-When a change goes against an entry with the user's agreement:
+When a change goes against an entry with the user's agreement, `area apply` performs one of three moves:
 
 - **Replaced entirely:** the successor goes under In force with `Supersedes: <old id>`. The old entry moves to Tried and dropped with its id and original reasons, plus why it was changed.
 - **Still holds for part of the code:** the old entry stays In force with its scope narrowed, the new entry says what it covers, and they point at each other with `Related:`.
 - **A dropped approach retried and kept:** a new entry In force with `Supersedes: <dropped id>`, saying which "Retry only if" condition now holds. The dropped entry gains one line, `Retried as: <new id>`.
 
-### The linter: `area-lint`
+### 4.4 The linter
 
-The first design linted plans because a written rule had been ignored. The record gets the same treatment. `area-lint` fails on: a duplicate id; a `Related:`, `Supersedes:` or `Source:` that does not resolve; a missing required field; an entry over the length limit; an area file with no index row or a row with no file; a glob that matches no file in the repository (the code moved and the area went stale). It runs in the skill before any record change is proposed, and can run in pre-commit or CI.
+The first design linted plans because a written rule had been ignored. The record gets the same treatment. `area lint` fails on: a duplicate id; a `Related:`, `Supersedes:` or `Source:` that does not resolve; a missing required field; an entry over the length limit; an area file with no index row or a row with no file; a glob that matches no file in the repository (the code moved and the area went stale). It runs inside `area apply`, and can run in pre-commit or CI.
 
 ## 5. Recall
 
@@ -112,7 +137,7 @@ A hook is a script the coding tool runs at a fixed moment. This one runs before 
 
 1. If the repository has no index, it exits. Cost: a few milliseconds.
 2. It matches the path against the index globs. No match, or a path inside the areas folder itself: it exits.
-3. If that area has already been seen in this session, it exits. An area counts as seen once the agent has read its file, so work that did the prior-work step is never interrupted.
+3. If that area has already been seen in this session, it exits. An area counts as seen once `area recall` has returned it or the agent has read its file, so work that did the prior-work step is never interrupted.
 4. Otherwise it holds this one edit and returns the area's In force and Tried and dropped entries to the agent, followed by the conflict rule below. It marks the area as shown, so the retry and all later edits in the area pass.
 
 The hook is installed into the repository by onboarding (the script under `.ariadne/`, the registration in the project's tool settings). It therefore works for every agent and person in that repository, in any workflow, including a bare model with no skill loaded, and it is naturally opt-in per repository.
@@ -131,7 +156,7 @@ This rule travels inside the hook's output, so it applies even when the skill ne
 
 ### The early check
 
-The hook fires at the first edit, which is after the agent has formed a plan. To catch conflicts earlier, the skill, and one rule that onboarding adds to the project's instruction file, tell the agent to read the index and the matching area files before planning a change. This is best effort. The hook is the guarantee.
+The hook fires at the first edit, which is after the agent has formed a plan. To catch conflicts earlier, the skill, and one rule that onboarding adds to the project's instruction file, tell the agent to run `area recall` on the request before planning a change. Running it marks the returned areas as seen. This is best effort. The hook is the guarantee.
 
 ### Limits
 
@@ -145,7 +170,7 @@ Onboarding is how a repository starts, and the first target is the repository wi
 
 1. **Inventory.** Find specs, plans, ADRs, design docs, changelogs and agent notes. Report what exists before using it.
 2. **Area map.** Propose areas with their terms and path globs from the code structure, and assign each source document to the areas it concerns. The user confirms or edits. First stop.
-3. **Skeleton and hook.** Write the index, empty area files and the hook. The repository is protected from here on, with an empty record.
+3. **Skeleton and hook.** Install the memory module: the index, empty area files, the `area` script and the hook. The repository is protected from here on, with an empty record.
 4. **Distil.** One agent per area reads the documents assigned to it and proposes entries. Each entry links its source and passes the entry gate. Before an entry is proposed as In force, the agent checks that the code on the main branch still does what it says. If not, it is proposed as Tried and dropped or left out and reported.
 5. **Review.** The user reads the proposed entries per area and approves, edits or rejects them. Second stop. Unverified items are listed separately, never written as fact.
 6. **Wire in.** Add the early-check rule to the project's instruction file.
@@ -161,7 +186,7 @@ It can be run again to add an area or correct one.
 
 After onboarding, the record changes only through reviewed proposals.
 
-At the end of a piece of work that made a decision passing the entry gate, or that overrode an entry, the agent proposes the entry change: the exact text, under which heading, and what moves. The user approves it. `area-lint` runs. The area file change is committed with the code, so it is also visible in the pull request.
+At the end of a piece of work that made a decision passing the entry gate, or that overrode an entry, the agent proposes the entry change with `area propose`. The user approves it, and `area apply` writes it and lints. The area file change is committed with the code, so it is also visible in the pull request.
 
 Most changes pass no decision through the gate and record nothing. There is no per-change log; `git log -- <paths>` is that log.
 
@@ -203,7 +228,7 @@ Choose mode by size  →  prints "Mode: quick (…)" or "Mode: full (…)"
 3. **Check.** `note-lint` enforces the format mechanically. One checker agent then reads the note cold for coverage, honest dependencies and file ownership, and plausible risk tags. **(v2)** It also reads the touched areas' entries and reports any conflict the note does not declare. The user then approves the note once, which covers the plan and the proposed entries.
 4. **Execute.** Tasks run in waves. A wave is a set of tasks with no dependency among them and no file in common, dispatched in parallel, each in its own git worktree. Each executor reads the note's header and its own task, replies with a status word and a short message, and leaves a report file.
 5. **Verify.** After a wave is merged and the suite is green, one verifier works backward from the acceptance lines and decisions to evidence in the diff and by running checks, without trusting reports. **(v2)** It also checks the diff against the In force entries of the touched areas. Tasks tagged risky get a quality reviewer, and waves that change a public interface get a design reviewer. One fix agent per wave, two rounds at most.
-6. **Record.** Apply the approved entries and any decided mid-flight, which need their own approval. Run `area-lint`. **(v2)** No Changes line.
+6. **Record.** Run `area apply` for the approved entries. Any decided mid-flight are proposed and approved first. **(v2)** No Changes line.
 7. **Final review.** One review of the whole branch for problems that span waves, skipped on a one-wave branch.
 
 Reviews work from a diff package produced by a script, never from a description. Roles ship as named agents with model tiers (cheap for scouting, mid for executors and the checker, most capable for the verifier and reviewers). Working paper lives in an untracked `.ariadne/work/<slug>/` folder with a ledger that the agent trusts over its own recollection after a compaction.
@@ -308,7 +333,7 @@ Ariadne's design is kept away from Stadion's concrete tasks, so the skill does n
 
 ## 11. Build order
 
-1. Record format and `area-lint`, with tests.
+1. The memory module: file format and the `area` script (recall, propose, apply, lint), with tests.
 2. The pre-edit hook, with tests, including the blocked-edit behaviour in a real session.
 3. Onboarding. Run it on the real repository and pass the cold-start check.
 4. The pipeline, right after: the main skill file with prior work, conflicts, modes and quick mode; then the full-mode references and role prompts; then `note-lint` and the review-package script.
@@ -320,11 +345,12 @@ Ariadne's design is kept away from Stadion's concrete tasks, so the skill does n
 skills/ariadne/SKILL.md            the pipeline: prior work, conflicts, modes, roles
 skills/ariadne/references/         one file per full-mode step; the record format
 skills/ariadne/prompts/            executor, checker, verifier, reviewer, scout
-skills/ariadne/scripts/            area-recall (the hook), area-lint, note-lint, review-package
+skills/ariadne/scripts/            note-lint, review-package
+memory/                            the `area` script and the hook, copied into a repository by onboarding
 skills/ariadne-onboard/            SKILL.md, distil brief, index and area templates
 agents/                            thin named agents per role
 tests/                             tests for the scripts
 plugin manifest, README, CHANGELOG
 ```
 
-Onboarding copies the hook script and its registration into the target repository.
+Onboarding copies the memory module and the hook registration into the target repository, under `.ariadne/`.
