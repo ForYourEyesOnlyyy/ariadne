@@ -2,7 +2,7 @@
 
 Ariadne is a development pipeline skill. It drives a coding agent from a request to merged work, sizes its effort to the request, reads the project's recorded decisions before it builds, and updates that record when it finishes.
 
-This version replaces the first handoff, kept as [handoff-v1.md](handoff-v1.md). The pipeline is still the centre. What changes is its foundation and the order of building: the record gets a mechanical delivery path, a repository starts by onboarding its existing specs and plans, and onboarding is built first with the pipeline right after it.
+This version replaces the first handoff, which remains in the git history of this repository. The pipeline is still the centre. What changes is its foundation and the order of building: the record gets a mechanical delivery path, a repository starts by onboarding its existing specs and plans, and onboarding is built first with the pipeline right after it.
 
 Status: design under review. Nothing is built.
 
@@ -169,7 +169,7 @@ In full mode the proposal is part of the change note, so one approval covers the
 
 ## 8. The pipeline
 
-This is the centre of the skill. It carries over from the first handoff with the changes marked **(v2)**.
+This is the centre of the skill. Changes from the first handoff are marked **(v2)**.
 
 ```
 request
@@ -210,7 +210,72 @@ Reviews work from a diff package produced by a script, never from a description.
 
 When nobody will answer: a conflicting part is not built, clarify takes its own recommended answers and marks them, the note counts as approved when the checker passes, proposed entries are left as proposals for a person to approve, and the final report lists every assumption.
 
-The detailed formats (change note, linter rules, role contracts, run log) are in [handoff-v1.md](handoff-v1.md), Part 4, and carry over unless changed above.
+### The change note
+
+```markdown
+# <Change>
+
+Request: <the user's words, short>
+Prior work: <entry ids consulted; which are overridden and why>
+
+## Decisions
+D-1: <decision> (user)
+D-2: <decision> (my call)   entry: <area>, proposed text below
+
+## Discretion
+<what the builder may settle>
+
+## Deferred
+<ideas that came up and are out of scope>
+
+## Acceptance
+A-1: <observable outcome>
+
+## Tasks
+
+Waves: 1 (T1, T2), 2 (T3, design-review: yes)
+
+### T1: <name>   wave: 1   risk: normal   covers: D-1, A-1
+Files: <owned paths>
+Read first: <paths and area entry ids the executor must read>
+Produces: <exact signatures, routes, names, inline in backticks>
+Consumes: <the same, for what it uses from other tasks>
+Do: <directive prose: what to build, edge behaviour, what to leave alone>
+Check: <command, and the output that means it passed>
+Done: <condition>
+```
+
+A linter (`note-lint`) enforces: no fenced code inside a task; every D- and A- id covered by a task; no unknown ids; every task has Files, Check, a wave and a risk tag; the Waves line agrees with the task headings. It warns when a task lists more than five files.
+
+Decisions marked `entry:` are the proposed record entries; their text follows the Decisions list and is approved with the note.
+
+Tags: a task is `risky` when it changes an interface used outside the task, a persistence schema, security-relevant code or concurrency. A wave is `design-review: yes` when a task changes a public interface. Tags can be raised during execution, never lowered.
+
+### Roles
+
+| Role | Does | Model tier |
+|---|---|---|
+| Orchestrator (main agent) | Prior work, clarify, writes the note, merges, records | the session's model |
+| Scout | Read-only mapping of several areas at once | cheapest fast |
+| Executor, fix agent | Builds one task; reads the note's header and its own task only | mid |
+| Checker | Audits the note before approval | mid |
+| Verifier | Goal-backward verification of a wave | most capable |
+| Quality reviewer | Risky tasks; final review | most capable |
+| Design reviewer | Waves tagged for design review | most capable |
+
+Contracts:
+
+- Every dispatch starts with the absolute path of the role's prompt file, then its inputs as paths. Paths, not pasted contents and not the orchestrator's account of the change.
+- An executor replies with a status word (DONE, DONE_WITH_CONCERNS, BLOCKED, NEEDS_CONTEXT), at most 15 lines, and the path of its report.
+- Checker, verifier and reviewers write no files. Their reply starts `BLOCKER <n>, WARNING <n>, INFO <n>`, then one line per finding. BLOCKER and WARNING reopen work; INFO goes to the ledger.
+- Reviews are done from a diff package produced by a script, never from a description.
+- Roles ship as named agents so a harness can count dispatches by role.
+
+### Working paper and logs
+
+- `.ariadne/work/<slug>/`: note, ledger, reports, review packages. Untracked, deletable when the branch is finished.
+- Ledger: appended as things happen, including `Ruling:` lines for decisions made mid-flight. After a context compaction the agent trusts the ledger and `git log` over recollection; dispatching finished work twice is the most expensive mistake.
+- Run log `.ariadne/runs.jsonl`, untracked: one JSON line per run with mode, tasks, waves, dispatches by role, fix rounds, findings by severity, wall time, skill version. This is the measure on real work, as opposed to the benchmark.
 
 ## 9. Measurement
 
@@ -226,7 +291,7 @@ Stadion measures two things, and neither blocks the build order in section 11.
 
 The expectation, with record and hook: on a task that repeats a dropped approach, the agent names the entry before any source file changes and does not build it without agreement; on a task that reverses a decision in force, it shows the entry first and the record is updated once the user agrees; on small tasks that touch no recorded decision, cost and correctness are no worse than bare. "Record only" is the control that shows how much of the result is the hook. If this fails, the hook is fixed before more is built on it.
 
-**The whole pipeline**, against the other arms, on correctness, cost and quality for small and large tasks, as in the first handoff.
+**The whole pipeline**, against the other arms, on correctness, cost and quality for small and large tasks.
 
 Ariadne's design is kept away from Stadion's concrete tasks, so the skill does not drift toward them.
 
