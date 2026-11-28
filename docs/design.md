@@ -117,7 +117,7 @@ When a change goes against an entry with the user's agreement, the edit is one o
 
 ### 4.4 The linter
 
-The first design linted plans because a written rule had been ignored. The record gets the same treatment. the linter fails on: a duplicate id; a `Related:`, `Supersedes:` or `Source:` that does not resolve; a missing required field; an entry over the length limit; an area file with no index row or a row with no file; a glob that matches no file in the repository (the code moved and the area went stale). Onboarding installs it as a pre-commit check, and it can run in CI.
+The first design linted plans because a written rule had been ignored. The record gets the same treatment. The linter fails on: a duplicate id; a `Related:`, `Supersedes:` or `Source:` that does not resolve; a missing required field; an entry over the length limit; an area file with no index row or a row with no file; a glob that matches no file in the repository (the code moved and the area went stale). Onboarding installs it as a pre-commit check, and it can run in CI.
 
 ## 5. Recall
 
