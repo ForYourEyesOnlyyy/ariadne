@@ -27,7 +27,7 @@ def main(argv):
     for name in ("area-hook", "area-lint", "areas.py"):
         shutil.copy(os.path.join(HERE, name), os.path.join(bin_dir, name))
     with open(os.path.join(root, ".ariadne", ".gitignore"), "w") as f:
-        f.write("work/\n")
+        f.write("work/\nruns.jsonl\n")
     if areas != "docs/areas":
         with open(os.path.join(root, ".ariadne", "config.yaml"), "w") as f:
             f.write("areas: {}\n".format(areas))

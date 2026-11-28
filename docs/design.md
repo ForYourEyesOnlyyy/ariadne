@@ -332,14 +332,14 @@ Ariadne's design is kept away from Stadion's concrete tasks, so the skill does n
 ## 12. Packaging
 
 ```
-skills/ariadne/SKILL.md            the pipeline: prior work, conflicts, modes, roles
-skills/ariadne/references/         one file per full-mode step; the record format
-skills/ariadne/prompts/            executor, checker, verifier, reviewer, scout
+skills/ariadne/SKILL.md            the pipeline: prior work, conflicts, modes, roles, recording, catch-up
+skills/ariadne/references/         one file per full-mode step: clarify, note, check, execute, verify
+skills/ariadne/prompts/            executor, checker, verifier, reviewer (three lenses), scout
 skills/ariadne/scripts/            note-lint, review-package
-memory/                            the hook and the linter, copied into a repository by onboarding
-skills/ariadne-onboard/            SKILL.md, distil brief, index and area templates
+skills/ariadne-onboard/            SKILL.md, distil brief
+memory/                            the hook, the linter, the installer and templates, copied into a repository by onboarding
 agents/                            thin named agents per role
-tests/                             tests for the scripts
+tests/                             tests for the scripts and the skill files' size limits
 plugin manifest, README, CHANGELOG
 ```
 

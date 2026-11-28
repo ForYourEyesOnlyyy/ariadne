@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Check a change note. Prints ERROR and WARNING lines; exits 1 on any ERROR.
+
+Usage: note-lint <note.md>
+"""
+
+import re
+import sys
+
+ID = re.compile(r"\b([DA]-\d+)\b")
+TASK = re.compile(r"^### (T\d+):")
+WAVE_GROUP = re.compile(r"(\d+)\s*\(([^)]*)\)")
+
+
+def lint(lines):
+    errors, warnings = [], []
+
+    def error(n, text):
+        errors.append("ERROR line {}: {}".format(n, text))
+
+    section, defined, entry_marks = None, {}, []
+    sections = set()
+    tasks, order, current = {}, [], None
+    waves_line = None
+    fence_open = False
+
+    for n, raw in enumerate(lines, 1):
+        line = raw.rstrip("\n")
+        if line.startswith("## "):
+            section, current = line[3:].strip(), None
+            sections.add(section)
+            continue
+        if section in ("Decisions", "Acceptance"):
+            m = re.match(r"^([DA]-\d+):", line)
+            if m:
+                if m.group(1) in defined:
+                    error(n, "{} is defined twice.".format(m.group(1)))
+                defined[m.group(1)] = n
+                if re.search(r"\bentry:", line):
+                    entry_marks.append(n)
+        if section != "Tasks":
+            continue
+        if line.startswith("Waves:"):
+            waves_line = (n, line[len("Waves:"):])
+        m = TASK.match(line)
+        if m:
+            name = m.group(1)
+            if name in tasks:
+                error(n, "{} is defined twice.".format(name))
+            wave = re.search(r"\bwave:\s*(\d+)", line)
+            risk = re.search(r"\brisk:\s*(\S+)", line)
+            covers = re.search(r"\bcovers:\s*(.*)$", line)
+            current = tasks[name] = {
+                "line": n, "wave": wave.group(1) if wave else None,
+                "risk": risk.group(1) if risk else None,
+                "covers": ID.findall(covers.group(1)) if covers else [],
+                "files": None, "check": None, "refs": [],
+            }
+            order.append(name)
+            if not wave:
+                error(n, "{} has no wave. Fix: add 'wave: <n>' to its heading.".format(name))
+            if not risk:
+                error(n, "{} has no risk tag. Fix: add 'risk: normal' or 'risk: risky'.".format(name))
+            elif risk.group(1) not in ("normal", "risky"):
+                error(n, "{} has risk '{}'; it must be normal or risky.".format(name, risk.group(1)))
+            continue
+        if current is None:
+            continue
+        if re.match(r"^\s*(```|~~~)", line):
+            if not fence_open:
+                error(n, "{} contains fenced code. Fix: describe the behaviour in prose and put "
+                         "signatures inline in backticks.".format(order[-1]))
+            fence_open = not fence_open
+        if line.startswith("Files:"):
+            current["files"] = [f.strip().strip("`") for f in line[6:].split(",") if f.strip()]
+        if line.startswith("Check:"):
+            current["check"] = line[6:].strip()
+        current["refs"] += [(n, i) for i in ID.findall(line)]
+
+    for wanted in ("Decisions", "Acceptance", "Tasks"):
+        if wanted not in sections:
+            error(1, "no '## {}' section.".format(wanted))
+    if entry_marks and "Proposed entries" not in sections:
+        error(entry_marks[0], "a decision is marked 'entry:' but there is no '## Proposed entries' "
+                              "section with its text.")
+    if "Tasks" in sections and not tasks:
+        error(1, "no tasks. Fix: add '### T1: <name>   wave: 1   risk: normal   covers: <ids>'.")
+
+    covered = set()
+    for name in order:
+        task = tasks[name]
+        for field in ("files", "check"):
+            if not task[field]:
+                error(task["line"], "{} has no {}: line.".format(name, field.capitalize()))
+        for ref in task["covers"]:
+            covered.add(ref)
+            if ref not in defined:
+                error(task["line"], "{} covers {}, which is not defined.".format(name, ref))
+        for n, ref in task["refs"]:
+            if ref not in defined:
+                error(n, "{} mentions {}, which is not defined.".format(name, ref))
+        if task["files"] and len(task["files"]) > 5:
+            warnings.append("WARNING line {}: {} lists {} files; consider splitting it.".format(
+                task["line"], name, len(task["files"])))
+    for ref, n in defined.items():
+        if ref not in covered and tasks:
+            error(n, "no task covers {}. Fix: add it to a task's 'covers:'.".format(ref))
+
+    if tasks and waves_line is None:
+        error(1, "no 'Waves:' line in the Tasks section.")
+    elif tasks:
+        n, text = waves_line
+        listed = {}
+        for wave, inside in WAVE_GROUP.findall(text):
+            for name in re.findall(r"\bT\d+\b", inside):
+                listed[name] = wave
+        for name, wave in listed.items():
+            if name not in tasks:
+                error(n, "the Waves line lists {}, but there is no such task.".format(name))
+            elif tasks[name]["wave"] and tasks[name]["wave"] != wave:
+                error(n, "the Waves line puts {} in wave {}, its heading says wave {}.".format(
+                    name, wave, tasks[name]["wave"]))
+        for name in order:
+            if name not in listed:
+                error(tasks[name]["line"], "{} is not in the Waves line.".format(name))
+
+    owners = {}
+    for name in order:
+        task = tasks[name]
+        for path in task["files"] or []:
+            other = owners.setdefault((task["wave"], path), name)
+            if other != name:
+                error(task["line"], "{} and {} both own {} in wave {}. Fix: give the file one owner, "
+                                    "or move one task to a later wave.".format(other, name, path, task["wave"]))
+    return errors, warnings
+
+
+def main(argv):
+    if len(argv) != 1:
+        sys.exit(__doc__)
+    with open(argv[0]) as f:
+        errors, warnings = lint(f.readlines())
+    for line in errors + warnings:
+        print(line)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
