@@ -112,12 +112,14 @@ A hook is a script the coding tool runs at a fixed moment. This one runs before 
 
 1. If the repository has no index, it exits. Cost: a few milliseconds.
 2. It matches the path against the index globs. No match, or a path inside the areas folder itself: it exits.
-3. If that area has already been shown in this session, it exits.
+3. If that area has already been seen in this session, it exits. An area counts as seen once the agent has read its file, so work that did the prior-work step is never interrupted.
 4. Otherwise it holds this one edit and returns the area's In force and Tried and dropped entries to the agent, followed by the conflict rule below. It marks the area as shown, so the retry and all later edits in the area pass.
 
 The hook is installed into the repository by onboarding (the script under `.ariadne/`, the registration in the project's tool settings). It therefore works for every agent and person in that repository, in any workflow, including a bare model with no skill loaded, and it is naturally opt-in per repository.
 
-After a context compaction the shown-areas state is cleared, so the entries are delivered again.
+The hook is a backstop, not a second planning step. In the pipeline, prior work reads the record before any decision is made, so the hook stays silent. It speaks only when an edit reaches an area that prior work missed, or when someone works outside the pipeline. Even then it costs one retried edit when the entries do not conflict, and it stops the work only on a real conflict.
+
+After a context compaction the seen-areas state is cleared, so the entries are delivered again.
 
 ### The conflict rule
 
