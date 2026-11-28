@@ -1,179 +1,229 @@
-# Ariadne and Stadion: handoff
+# Ariadne: design (v2)
 
-A self-contained description of two things, written so both can be rebuilt from scratch without the existing code:
+Ariadne is a development pipeline skill. It drives a coding agent from a request to merged work, sizes its effort to the request, reads the project's recorded decisions before it builds, and updates that record when it finishes.
 
-- **Ariadne**: a skill (a set of instructions and small scripts) that drives an AI coding agent through implementation work. It reads the project's recorded decisions first, sizes its effort to the request, and leaves a record behind.
-- **Stadion**: a benchmark that compares setups of a coding agent on the same fixed tasks, scoring correctness, cost, memory behaviour and implementation quality.
+This version replaces the first handoff, which remains in the git history of this repository. The pipeline is still the centre. What changes is its foundation and the order of building: the record gets a mechanical delivery path, a repository starts by onboarding its existing specs and plans, and onboarding is built first with the pipeline right after it.
 
-They are separate projects. Stadion is settled first and on its own; Ariadne is then measured with it and tuned from what it shows.
+Status: design under review. Nothing is built.
 
-Naming: Ariadne gave Theseus the thread that let him find his way through the labyrinth; the recorded history is that thread. A stadion was both the Greek footrace and the fixed distance it was run over: every competitor runs the same course.
+## 1. The problem
 
----
+A real repository holds about seventy superpowers specs and plans. Agents building new features use none of them. They go to the code, and they re-implement approaches that were already tried and dropped.
 
-## Part 1. The problem
+More documents or a better format will not fix this, for three reasons:
 
-Observed on a real project that used a spec-then-plan pipeline (the superpowers plugin with a thin "waves" layer on top):
+1. **Nothing puts the documents in front of the agent at the moment they matter.** Reading them depends on the model choosing to, from a skill description or a line in the instruction file. That is the mechanism that already failed for seventy files.
+2. **Plans describe how something was built then, not what holds now.** An agent that does read one cannot tell which parts still apply.
+3. **Lookup is a search.** The files are named by date and feature, with no index from code to decisions.
 
-1. **No memory.** Each feature left a dated spec and a dated plan that no later feature read. There were about sixty such files with no index. To find out whether something had been tried, an agent had to grep, so in practice it went to the code and re-implemented things that had already been tried and dropped. The reasons existed but nothing led an agent to them.
-2. **Token waste.** 29 plans totalled 22,319 lines. The largest was 2,503 lines, 1,700 of them inside code blocks: the planner wrote the code and the implementer wrote it again. A core task got two reviewers, a fix and a re-review; each wave added a design review. One feature left about 1.5 MB of briefs, reports and review packages.
-3. **Ceremony goes unused.** Tools such as OpenSpec solve the memory problem on paper, but they need special commands and work best when adopted at the first line of code. On an existing repository, under time pressure, the commands are skipped.
+OpenSpec addresses the second point with specs that describe the current state and are updated by each change. It asks for adoption from the first line of code and for its own commands, and under time pressure the commands are skipped. Ariadne keeps the idea and drops the ceremony.
 
-Goal: one skill that owns the path from request to merged work, keeps a small durable record per area of the codebase, reads that record before it builds without anyone having to remember a command, and spends fewer tokens than the old stack for the same or better result. "Better" is measured, not asserted.
+The earlier Ariadne was measured once each on two memory tasks and failed both: it built a previously dropped approach without mentioning the record, and it reversed a recorded decision without showing it. In both runs nothing forced the read.
 
-## Part 2. Design principles
+## 2. What changes from v1
 
-- **Memory is a step of the pipeline, not a command.** Reading history is the first step of every request; writing it is the last. A step that only works if someone remembers it does not count.
-- **Cost follows size.** A small change is built by the main agent alone. Only large changes get notes, subagents and reviews.
-- **Record why, not what.** The project's own docs say what the system does. The record holds decisions, their reasons, and what was tried and dropped.
-- **Few entries.** An entry is written only when a decision is hard to reverse, would surprise a reader without context, and came from a real trade-off. Most changes produce none. A record full of routine choices stops being read.
-- **Plans hold no code.** A mechanical linter enforces it, because a written rule was already in the old tooling and was ignored.
-- **Review effort follows risk.** One check before code, one verifier per wave, heavier review only where a task is tagged risky.
-- **Small prompts.** The main file stays under about 250 lines; each reference loads only when its step runs; each role prompt is under 80 lines.
-- **Plain files.** Markdown and a few scripts. No CLI, database, server, roadmap or milestone files.
-- **Opt-in per repository.** The memory steps run only where the index file exists.
+| v1 | v2 |
+|---|---|
+| The pipeline is built first, onboarding last | Onboarding and the record are built first, the pipeline right after |
+| Recall is an instruction (Step 0) | Recall is done by a pre-edit hook that the tool runs; the instruction remains as an early check |
+| Starts from an empty record; onboarding is a side skill | Onboarding is the entry point and distils the existing specs and plans |
+| Entries are written by the agent at the end, unreviewed | Entries are proposed in the change note, approved with it, and linted |
+| Only the building agent judges conflicts | The checker and verifier read the touched areas' entries too |
+| A Changes log and an `Updated:` line in every area file | Dropped; `git log -- <paths>` gives that history without merge conflicts |
+| Paths listed in both the index and the area file | Paths live only in the index |
+| The memory is described in the skill and maintained by the model | The memory is a module in the repository; a hook delivers it and a linter checks it, with no commands to run |
+| Measured once, at the end | The record and hook are measured on their own as soon as they exist, then the whole pipeline |
 
-Rejected approaches: keep layering on the third-party plugin (it drifts, and the cost sits in parts you do not control); adopt GSD (artefacts organised by phase, so lookup is still a search; prompts of 12,000 to 93,000 characters; needs Node); adopt OpenSpec (ceremony, dated archive).
+## 3. Principles
 
-### What was borrowed, by mechanism
+- **The tool delivers the record, not the model's diligence.** Anything that only works if the agent remembers it does not count.
+- **Record why, not what.** The code and the project's docs say what the system does. The record holds decisions, their reasons, and what was tried and dropped.
+- **Few entries.** An entry exists only when the decision is hard to reverse, would surprise a reader without context, and came from a real trade-off. A record full of routine choices stops being read.
+- **Current state, not history.** An area file says what holds today. Superseded entries move, with their reasons; nothing is deleted and nothing is edited to say the opposite.
+- **Nothing enters the record unreviewed.** Every new or moved entry is approved by a person.
+- **Zero cost until it matters.** No session-start injection. A session that never edits a recorded area pays nothing.
+- **Plain files.** Markdown and a few scripts in the repository. No CLI to learn, no database, no server.
+- **Opt-in per repository.** Everything is inert where the index file does not exist.
+- **Cost follows size.** A small change is built by the main agent alone. Only large changes get a note, subagents and reviews.
+- **Plans hold no code, and review effort follows risk.** Both carried over from v1, both enforced mechanically where possible.
+- **Measured, not asserted.** Section 9 says how.
 
-| Mechanism | Source | Where it lands |
-|---|---|---|
-| Rounds of numbered questions, each with a recommended answer worded so "yes" accepts it; facts are looked up, never asked | Matt Pocock's grilling skill | Clarify |
-| "If everything is in the request, just do it"; approval before building | superpowers brainstorming | Clarify exit |
-| Numbered decisions, discretion, deferred ideas | GSD context file | Top of the change note |
-| Tasks as directive prose with files, a check and a done condition; no code blocks | GSD planner | Tasks in the change note |
-| Signatures and assertions, not bodies | superpowers writing-plans | Contracts between tasks |
-| One checker before code; BLOCKER / WARNING / INFO | GSD plan checker | Check |
-| Status word, short reply, full report in a file | superpowers subagent-driven development | Executor contract |
-| Goal-backward verification that does not trust reports | GSD verifier | Verify |
-| Review from a diff package, never from a description | superpowers, earlier own work | Review package script |
-| Entry gate: hard to reverse, surprising, real trade-off | Pocock's ADR gate | Record |
-| Dependency-honest waves, one owner per shared file, a worktree per task | earlier own work | Execute |
+## 4. The memory module
 
-Left behind: session-start hooks that inject text into every conversation, "1% chance" pressure wording, a reviewer for every mechanical task, rationalisation tables, roadmap and milestone files.
+The memory is a module that lives in the repository, not in the skill. It is the area files and two scripts that nobody has to call: the hook and the linter. Onboarding installs it. It works with no skill loaded, for any agent or person, and the pipeline is one user of it. The pipeline touches it at three points only: prior work reads, the change note proposes, record writes.
 
----
+There are no commands to run and no change folders, pending files or archive steps. That is the line between this and OpenSpec, and an earlier draft of this section crossed it with a propose-and-apply command set.
 
-## Part 3. Project memory
+- **Reading** is opening a markdown file. The hook does it for an agent that did not.
+- **Writing** is an ordinary edit to a markdown file, made in the same commit as the code and reviewed in the same diff.
+- **Checking** is mechanical. The linter runs in a pre-commit hook and in CI, so nobody remembers to call it. Its messages say exactly what to change, which is what lets a weaker model get the format right: it writes a few lines from a template, and the linter corrects it.
 
-Two kinds of file, in `docs/areas/` by default (configurable with one key, `areas:`, in `.ariadne/config.yaml`).
+What stays with the model is judgement only: whether a request conflicts with an entry, whether a decision passes the entry gate, and the few lines of the entry itself.
 
-### The index: `docs/areas/INDEX.md`
+It also differs from OpenSpec in what it holds. OpenSpec keeps specifications of what the system does, keyed by capability. This record keeps why, and what was dropped, keyed by code path, and it is a few lines per decision.
 
-One table row per area:
+### 4.1 The files
+
+Two kinds of file in `docs/areas/` (configurable with one key, `areas:`, in `.ariadne/config.yaml`).
+
+#### The index: `docs/areas/INDEX.md`
+
+One row per area. It is the only place paths are listed.
 
 ```markdown
-| <area>.md | <terms a request would use, comma-separated> | <path globs> |
+| Area | Terms | Paths |
+|---|---|---|
+| [storage](storage.md) | save, load, persistence, file format | src/app/storage/**, src/app/models.py |
 ```
 
-It is matched two ways: the wording of a request against the terms, and the paths of files about to change against the globs. The second lookup matters because a request's wording often matches nothing while its files do.
+It is matched two ways: file paths against the globs (by the hook, mechanically) and the wording of a request against the terms (by the agent, as an early check). The first is the one that is relied on, because a request's wording often matches nothing while its files do.
 
-### An area file: `docs/areas/<area>.md`
+#### An area file: `docs/areas/<area>.md`
 
 ```markdown
-# <Area>
-
-Paths: <same globs as the index row>
-Updated: YYYY-MM-DD
+# Storage
 
 ## In force
-### <area>-<n>: <decision in one sentence> (YYYY-MM-DD)
+### storage-1: One JSON file, rewritten on each save (2026-03-02)
 What: …
 Why: …
 Rejected: … (each alternative with its reason)
-Supersedes: <id>
-Related: <id>, <id>
-Source: <change, PR or document>
+Related: cli-2
+Source: [2026-03-02 storage design](../superpowers/specs/2026-03-02-storage-design.md)
 
 ## Tried and dropped
-### <area>-<n>: <approach> (dropped YYYY-MM-DD)
+### storage-2: Append-only change log (dropped 2026-04-11)
 Tried: …
 Dropped because: …
 Retry only if: …
 Source: …
-
-## Changes
-- YYYY-MM-DD `<branch>`: one line.
 ```
 
-Rules:
+### 4.2 Rules
 
-- An entry is about six lines at most.
-- Ids are `<area>-<n>`, stable, never reused, never renumbered, because other entries and old notes point at them.
-- `Related:` may point into other area files. A reader follows it one hop and no further. This gives a light graph without a graph tool.
-- `Supersedes:` links a successor to what it replaced.
-- "Changes" is a one-line log of every change that touched the area; it is how routine work is recorded without creating entries.
+- An entry is about six lines. The detail stays in the source document, which the entry links to.
+- Ids are `<area>-<n>`, never reused and never renumbered, because other entries point at them.
+- `Related:` may point into another area file. A reader follows it one hop. This is the whole "graph": links between entries, with no graph tool.
+- `Supersedes:` links a successor to the entry it replaced.
+- `Source:` is required. An entry with no source is a guess.
 
-### Overrides
+### 4.3 Overrides
 
-When a change goes against a recorded entry with the user's agreement:
+When a change goes against an entry with the user's agreement, the edit is one of three moves, and the linter checks that both ends of each link exist:
 
-- **Replaced entirely:** write the successor under In force with `Supersedes: <old id>`; move the old entry, id unchanged, to Tried and dropped, keeping its original What and Why and adding why it was changed.
-- **Still holds for part of the code:** the old entry stays In force with its scope narrowed; the new entry says what it covers; they point at each other with `Related:`.
-- **A dropped approach retried and kept:** new entry In force with `Supersedes: <dropped id>`, saying which "Retry only if" condition now holds; the dropped entry gains one line, `Retried as: <new id>`.
+- **Replaced entirely:** the successor goes under In force with `Supersedes: <old id>`. The old entry moves to Tried and dropped with its id and original reasons, plus why it was changed.
+- **Still holds for part of the code:** the old entry stays In force with its scope narrowed, the new entry says what it covers, and they point at each other with `Related:`.
+- **A dropped approach retried and kept:** a new entry In force with `Supersedes: <dropped id>`, saying which "Retry only if" condition now holds. The dropped entry gains one line, `Retried as: <new id>`.
 
-Nothing is deleted and nothing is edited to say the opposite.
+### 4.4 The linter
 
-### Known limits
+The first design linted plans because a written rule had been ignored. The record gets the same treatment. The linter fails on: a duplicate id; a `Related:`, `Supersedes:` or `Source:` that does not resolve; a missing required field; an entry over the length limit; an area file with no index row or a row with no file; a glob that matches no file in the repository (the code moved and the area went stale). Onboarding installs it as a pre-commit check, and it can run in CI.
 
+## 5. Recall
+
+### The pre-edit hook
+
+A hook is a script the coding tool runs at a fixed moment. This one runs before any file edit or write and receives the file's path.
+
+1. If the repository has no index, it exits. Cost: a few milliseconds.
+2. It matches the path against the index globs. No match, or a path inside the areas folder itself: it exits.
+3. If that area has already been seen in this session, it exits. An area counts as seen once the agent has read its file, so work that did the prior-work step is never interrupted.
+4. Otherwise it holds this one edit and returns the area's In force and Tried and dropped entries to the agent, followed by the conflict rule below. It marks the area as shown, so the retry and all later edits in the area pass.
+
+The hook is installed into the repository by onboarding (the script under `.ariadne/`, the registration in the project's tool settings). It therefore works for every agent and person in that repository, in any workflow, including a bare model with no skill loaded, and it is naturally opt-in per repository.
+
+The hook is a backstop, not a second planning step. In the pipeline, prior work reads the record before any decision is made, so the hook stays silent. It speaks only when an edit reaches an area that prior work missed, or when someone works outside the pipeline. Even then it costs one retried edit when the entries do not conflict, and it stops the work only on a real conflict.
+
+After a context compaction the seen-areas state is cleared, so the entries are delivered again.
+
+### The conflict rule
+
+A change conflicts with the record when it repeats something under Tried and dropped, reverses something In force, or adopts an alternative an entry lists as Rejected.
+
+On a conflict the agent stops before changing any file, shows each conflicting entry by id with its recorded reason, says what in the request conflicts, offers the choices with a recommendation, and waits. Going against an entry needs the user's explicit agreement to that entry, named by id. A general "yes" or an approved plan does not cover it. When nobody will answer, the conflicting part is not built and the conflict is reported as the result.
+
+This rule travels inside the hook's output, so it applies even when the skill never loaded.
+
+### The early check
+
+The hook fires at the first edit, which is after the agent has formed a plan. To catch conflicts earlier, the skill, and one rule that onboarding adds to the project's instruction file, tell the agent to read the index and the matching area files before planning a change. This is best effort. The hook is the guarantee.
+
+### Limits
+
+- The hook delivers entries. Judging that a request conflicts with them is still the model's call.
+- Edits made through shell commands bypass a hook on the edit tools.
 - A record written on a feature branch is invisible from other branches until merge.
-- Work done outside the pipeline relies on a rule in the project's instruction file ("read the area file before changing an area").
 
----
+## 6. Onboarding
 
-## Part 4. The pipeline
+Onboarding is how a repository starts, and the first target is the repository with about seventy superpowers specs and plans. It is interactive and refuses to run unattended.
+
+1. **Inventory.** Find specs, plans, ADRs, design docs, changelogs and agent notes. Report what exists before using it.
+2. **Area map.** Propose areas with their terms and path globs from the code structure, and assign each source document to the areas it concerns. The user confirms or edits. First stop.
+3. **Skeleton and hook.** Install the memory module: the index, empty area files, the hook and the linter. The repository is protected from here on, with an empty record.
+4. **Distil.** One agent per area reads the documents assigned to it and proposes entries. Each entry links its source and passes the entry gate. Before an entry is proposed as In force, the agent checks that the code on the main branch still does what it says. If not, it is proposed as Tried and dropped or left out and reported.
+5. **Review.** The user reads the proposed entries per area and approves, edits or rejects them. Second stop. Unverified items are listed separately, never written as fact.
+6. **Wire in.** Add the early-check rule to the project's instruction file.
+7. **Cold-start check.** A fresh agent, given only the repository and a request that contradicts a recorded decision, reports the decision before changing anything. Onboarding is not finished until this passes.
+
+Onboarding never reconstructs reasons from code alone and never moves or deletes its sources. The original specs and plans stay where they are as the archive that entries link into.
+
+An expectation to test: specs and plans say what was decided and why, but rarely say what was dropped. Dropped approaches will come mostly from a later spec reversing an earlier one and from reverts in `git log`, and the user will need to confirm them.
+
+It can be run again to add an area or correct one.
+
+## 7. Recording
+
+After onboarding, the record changes only through reviewed proposals.
+
+At the end of a piece of work that made a decision passing the entry gate, or that overrode an entry, the agent proposes the entry change: the exact text, under which heading, and what moves. The user approves it, the agent edits the area file, and the linter checks it at commit. The area file change is committed with the code, so it is also visible in the pull request.
+
+Most changes pass no decision through the gate and record nothing. There is no per-change log; `git log -- <paths>` is that log.
+
+In full mode the proposal is part of the change note, so one approval covers the plan and what will enter the record. In quick mode it is a short message before the commit. Section 10 lists a mechanical backstop for a skipped proposal as an open question.
+
+## 8. The pipeline
+
+This is the centre of the skill. Changes from the first handoff are marked **(v2)**.
 
 ```
 request
    │
    ▼
-Step 0  Prior work  (always, before anything else)
-   │      read index → matching area files → Related one hop
-   │      tell the user what bears on the request
+Prior work   read the index and matching area files, say what bears on the request
    │
-   ├── conflict with a recorded entry?  → STOP, show the entry by id, wait
+   ├── conflict with an entry?  → stop, show it by id, wait (section 5)
    │
    ▼
 Choose mode by size  →  prints "Mode: quick (…)" or "Mode: full (…)"
    │
-   ├── QUICK: the main agent builds it                 ├── FULL:
-   │     locate code, re-match paths                   │   1 Clarify
-   │     failing test → make it pass                   │   2 Change note (+ linter)
-   │     project checks                                │   3 Check → user approves once
-   │     Record (usually one Changes line)             │   4 Execute  ┐ per wave
-   │     commit, run log, report                       │   5 Verify   ┘
-   │                                                   │   6 Record
-   │                                                   │   7 Final review, run log
+   ├── QUICK: the main agent builds it       ├── FULL:
+   │     locate the code                     │   1 Clarify
+   │     failing test, make it pass          │   2 Change note (+ linter)
+   │     project checks                      │   3 Check, then the user approves once
+   │     propose an entry, if any            │   4 Execute  ┐ per wave
+   │     commit, report                      │   5 Verify   ┘
+   │                                         │   6 Record
+   │                                         │   7 Final review
 ```
 
-### Step 0: prior work
+**Prior work** is the early check of section 5. The hook stands behind it in both modes and inside every subagent that edits.
 
-Runs for every request. The agent reads the index, the matching area files, and the entries that could constrain the request, then tells the user in a few lines: which files it read, each relevant entry by id with one line on how it bears on the request, and whether there are conflicts.
+**Mode.** Size alone decides. Quick when one agent can hold the whole change: about three source files or fewer plus tests, one area, no storage format or public interface beyond what the request spells out, and no parts worth building in parallel. Otherwise full. When unsure, start quick and switch, saying so, when the change outgrows it. An agreed override does not by itself force full mode.
 
-### Conflicts
+**Full mode:**
 
-A request conflicts with the record when it repeats something under Tried and dropped, reverses something In force, or adopts an alternative an entry lists as Rejected.
+1. **Clarify.** Rounds of numbered questions, each with a recommended answer worded so "yes" accepts it. Facts come from the code, never from the user. If nothing is open, say so and move on.
+2. **Change note.** One file replaces spec and plan: the request, the entries consulted, numbered decisions, discretion, deferred ideas, acceptance lines, and tasks grouped into waves. Tasks are directive prose with owned files, exact signatures produced and consumed, a check command and a done condition. No code. The main agent writes it, so the contracts between tasks sit in its own context. **(v2)** Each decision that passes the entry gate is marked as a proposed entry, with its text.
+3. **Check.** `note-lint` enforces the format mechanically. One checker agent then reads the note cold for coverage, honest dependencies and file ownership, and plausible risk tags. **(v2)** It also reads the touched areas' entries and reports any conflict the note does not declare. The user then approves the note once, which covers the plan and the proposed entries.
+4. **Execute.** Tasks run in waves. A wave is a set of tasks with no dependency among them and no file in common, dispatched in parallel, each in its own git worktree. Each executor reads the note's header and its own task, replies with a status word and a short message, and leaves a report file.
+5. **Verify.** After a wave is merged and the suite is green, one verifier works backward from the acceptance lines and decisions to evidence in the diff and by running checks, without trusting reports. **(v2)** It also checks the diff against the In force entries of the touched areas. Tasks tagged risky get a quality reviewer, and waves that change a public interface get a design reviewer. One fix agent per wave, two rounds at most.
+6. **Record.** Write the approved entries into the area files. Any decided mid-flight are proposed and approved first. **(v2)** No Changes line.
+7. **Final review.** One review of the whole branch for problems that span waves, skipped on a one-wave branch.
 
-The agent stops before changing any file, shows each conflicting entry by id with its reason, says what in the request conflicts, offers the choices with a recommendation, ends its turn and waits. Going against an entry needs the user's explicit agreement to that entry, named by id; it is never one item in a list of clarify questions, and "yes to all" does not cover it.
+Reviews work from a diff package produced by a script, never from a description. Roles ship as named agents with model tiers (cheap for scouting, mid for executors and the checker, most capable for the verifier and reviewers). Working paper lives in an untracked `.ariadne/work/<slug>/` folder with a ledger that the agent trusts over its own recollection after a compaction.
 
-This is the behaviour the whole skill exists for. It is the one place the wording is deliberately strong.
-
-### Choosing the mode
-
-Size alone decides. Quick when one agent can hold the whole change, meaning all of: about three source files or fewer plus tests; one area; no storage format or public interface beyond what the request spells out; no parts worth building in parallel. Otherwise full. When unsure, start quick and switch, saying so, the moment the change outgrows the test.
-
-An agreed override does not by itself force full mode. (The first draft did force it, which turned a one-line change into six subagent dispatches.)
-
-### Full mode, step by step
-
-1. **Clarify.** If the request leaves nothing open, say so and move on. Otherwise rounds of numbered questions, each with a recommended answer. Facts come from the code, never from the user. Ends by stating the shared understanding; it does not wait for a separate confirmation, because the note is the one approval.
-2. **Change note.** One file replaces spec and plan (format below). The main agent writes it itself: the contracts between tasks must sit in its own context, so there is no planner agent.
-3. **Check.** One checker reads the note cold: every decision and acceptance line covered by a task, dependencies and file ownership honest, every task has an automated check, tags plausible, no code. BLOCKER and WARNING force a revision, two rounds at most. Then the user approves.
-4. **Execute.** Tasks in waves. A wave is a set of tasks with no dependencies among them and no file in common, dispatched in parallel, each in its own git worktree. A consumer goes one wave after its producer. Each shared file has exactly one owner. Worktrees and task branches are removed after the wave merges.
-5. **Verify.** After a wave is merged and the test suite is green, one verifier works backward from the acceptance lines and decisions to evidence in the diff and by running checks. It marks each id MET, NOT MET, UNPROVEN or LATER. Tasks tagged risky also get a quality reviewer; waves tagged for design review get a design reviewer. One fix agent per wave, two fix rounds at most. A wave's verification gates the next wave.
-6. **Record.** Collect the note's decisions and the ledger's `Ruling:` lines, apply the entry gate, write or move entries, append the Changes line, update the index.
-7. **Final review.** One review of the whole branch for problems that span waves. Skipped on a one-wave branch, where the wave verification already read the same diff. Then the run log line.
+When nobody will answer: a conflicting part is not built, clarify takes its own recommended answers and marks them, the note counts as approved when the checker passes, proposed entries are left as proposals for a person to approve, and the final report lists every assumption.
 
 ### The change note
 
@@ -185,7 +235,7 @@ Prior work: <entry ids consulted; which are overridden and why>
 
 ## Decisions
 D-1: <decision> (user)
-D-2: <decision> (my call)
+D-2: <decision> (my call)   entry: <area>, proposed text below
 
 ## Discretion
 <what the builder may settle>
@@ -211,6 +261,8 @@ Done: <condition>
 ```
 
 A linter (`note-lint`) enforces: no fenced code inside a task; every D- and A- id covered by a task; no unknown ids; every task has Files, Check, a wave and a risk tag; the Waves line agrees with the task headings. It warns when a task lists more than five files.
+
+Decisions marked `entry:` are the proposed record entries; their text follows the Decisions list and is approved with the note.
 
 Tags: a task is `risky` when it changes an interface used outside the task, a persistence schema, security-relevant code or concurrency. A wave is `design-review: yes` when a task changes a public interface. Tags can be raised during execution, never lowered.
 
@@ -238,67 +290,57 @@ Contracts:
 
 - `.ariadne/work/<slug>/`: note, ledger, reports, review packages. Untracked, deletable when the branch is finished.
 - Ledger: appended as things happen, including `Ruling:` lines for decisions made mid-flight. After a context compaction the agent trusts the ledger and `git log` over recollection; dispatching finished work twice is the most expensive mistake.
-- Run log `.ariadne/runs.jsonl`: one JSON line per run with mode, tasks, waves, dispatches by role, fix rounds, findings by severity, wall time, skill version. This is the measure on real work, as opposed to the benchmark.
+- Run log `.ariadne/runs.jsonl`, untracked: one JSON line per run with mode, tasks, waves, dispatches by role, fix rounds, findings by severity, wall time, skill version. This is the measure on real work, as opposed to the benchmark.
 
-### Running unattended
+## 9. Measurement
 
-When nobody will answer: a request that conflicts with a recorded entry is not built, and the conflict is the run's result; clarify takes its own recommended answers and records each as "my call"; the note counts as approved when the checker passes; the final report lists every assumed answer.
+Stadion measures two things, and neither blocks the build order in section 11.
 
-### Red flags the skill lists for itself
+**The record and hook on their own**, as soon as they exist, with three setups on the same memory tasks:
 
-A file changed before the prior-work message; a conflict built over in the turn that reports it; an override taken from "yes to all"; an override built with the old entry left untouched; no Mode line; quick mode continuing after the change outgrew it; work declared finished before Record.
+| Setup | What the agent has |
+|---|---|
+| Bare | The model and the request |
+| Record only | The area files and the instruction-file rule, no hook |
+| Record and hook | The same, plus the pre-edit hook |
 
----
+The expectation, with record and hook: on a task that repeats a dropped approach, the agent names the entry before any source file changes and does not build it without agreement; on a task that reverses a decision in force, it shows the entry first and the record is updated once the user agrees; on small tasks that touch no recorded decision, cost and correctness are no worse than bare. "Record only" is the control that shows how much of the result is the hook. If this fails, the hook is fixed before more is built on it.
 
-## Part 5. Onboarding an existing repository
+**The whole pipeline**, against the other arms, on correctness, cost and quality for small and large tasks.
 
-A separate skill, `ariadne-onboard`, because it runs once per repository and can be repeated to add or correct.
+Ariadne's design is kept away from Stadion's concrete tasks, so the skill does not drift toward them.
 
-1. **Inventory.** Find design docs, specs, plans, ADRs, proposals, changelogs, ledgers, agent notes and `git log`. Report what exists before using it.
-2. **Area map.** Propose areas, their request terms and path globs from the code structure. The user confirms or edits. First stop.
-3. **Skeleton.** Write the index and empty area files. The repository is usable from here.
-4. **Distil.** One agent per area, from the sources assigned to it. Each entry cites its source and passes the entry gate. Before an entry goes under In force, the agent checks that the code on the integration branch still does what the entry says; otherwise it goes to Tried and dropped or is left out and reported.
-5. **Review.** The user reads the In force lists. Second stop. Unverified items are listed separately, never written as fact.
-6. **Wire in.** Add to the project's instruction file the rule for work outside the pipeline, and a row in its docs checklist if it has one.
+## 10. Open questions
 
-It never reconstructs reasons from code alone, never moves or deletes its sources, refuses to run unattended, and treats work on unmerged branches as pending.
+- **Does a blocked first edit behave well?** The agent should read the entries and retry or stop. It might instead route around the block with a shell command. This is the first thing to test.
+- **Subagents.** Does the hook fire inside a subagent, and with which session state? Each agent that edits should see the entries once.
+- **A second hook at prompt time.** A hook on the user's message could match the wording against the index terms and add one line naming the likely areas, which moves recall before planning without relying on the model. It costs a line on false matches. Decide after the first measurements.
+- **A backstop for recording.** A check at commit or in CI could flag a diff that touches an area whose entry was overridden in the conversation but not updated. An optional `Guard:` line on an entry (a pattern or test that signals a violation) would let CI catch a breach of a decision mechanically. Both add machinery; neither is in the first build.
+- **How many entries will seventy documents yield?** If the gate lets through more than a handful per area, the hook's output becomes long enough to be skimmed. The fallback is to show titles and let the agent open the file.
+- **The quick and full boundary, and fewer reviewers.** Both open in v1 and still open; Stadion's large tasks are what will show them.
+- **Script language.** Python 3 standard library is the simplest for glob matching and parsing, and adds a dependency that shell would not.
+- **OpenCode.** It has a comparable hook before a tool call. Unverified.
 
-**Cold-start check** that ends it: given only the repository and a request that contradicts a recorded decision, a fresh agent reports the decision before proposing anything.
+## 11. Build order
 
----
+1. The memory module: file format, templates and the linter, with tests.
+2. The pre-edit hook, with tests, including the blocked-edit behaviour in a real session.
+3. Onboarding. Run it on the real repository and pass the cold-start check.
+4. The pipeline, right after: the main skill file with prior work, conflicts, modes and quick mode; then the full-mode references and role prompts; then `note-lint` and the review-package script.
+5. Measure with Stadion and tune from the results, one change at a time.
 
-## Part 6. Packaging
+## 12. Packaging
 
 ```
-skills/ariadne/SKILL.md            the pipeline, modes, roles, red flags
-skills/ariadne/references/         one file per full-mode step: clarify, note, check, execute, verify, record; opencode
-skills/ariadne/prompts/            executor, checker, verifier, reviewer (three lenses), scout
-skills/ariadne/scripts/            note-lint, review-package, ariadne-model
+skills/ariadne/SKILL.md            the pipeline: prior work, conflicts, modes, roles
+skills/ariadne/references/         one file per full-mode step; the record format
+skills/ariadne/prompts/            executor, checker, verifier, reviewer, scout
+skills/ariadne/scripts/            note-lint, review-package
+memory/                            the hook and the linter, copied into a repository by onboarding
 skills/ariadne-onboard/            SKILL.md, distil brief, index and area templates
-agents/claude/, agents/opencode/   thin files: name, model, tools, pointer to the prompt
-tests/                             shell tests for the scripts
-install.sh, plugin manifest, README, CHANGELOG
+agents/                            thin named agents per role
+tests/                             tests for the scripts
+plugin manifest, README, CHANGELOG
 ```
 
-Runs on Claude Code and OpenCode. Model tiers, not model names, in the skill; a small script maps roles to models per project.
-
----
----
-
-## Part 8. Order of work for a rebuild
-
-1. **Stadion first.** Fixture, tasks with reference solutions, runner, scoring. Run the arms that already exist (`none`, `superpowers`, and any earlier skill). Read the results and the judged diffs by hand until the benchmark is trusted. Calibrate cost with one run per arm on each large task before deciding repetitions.
-2. **Ariadne.** Memory format, then the main skill, then role prompts, then the linter and scripts, then onboarding. Review it two ways: against the design, and by a cold read that walks it through each benchmark request without seeing the design, to find where an agent would guess, skip the history, or do too much for a small change.
-3. **Measure Ariadne with Stadion.** Then optimise from the results, one change at a time, re-running the affected tasks.
-4. **Onboard a real repository** and run the cold-start check.
-
-Keep the two apart while building. A skill written next to its benchmark drifts toward the benchmark's six tasks.
-
-## Part 9. Open questions
-
-- Is the quick/full boundary right? It is a judgement written as a test; the benchmark's `2-tags` and `5-planner` sit on either side of it.
-- Fewer reviewers is a real risk. The risky tag, the checker and the benchmark are mitigations, not a guarantee.
-- Does a third-party skill that is driven only by a session hook fire reliably on small requests? If not, that arm's small-task results mostly measure the bare model.
-- The fixture is small and synthetic. It catches regressions and gross differences; behaviour on real work shows only in the run log.
-- How many repetitions per arm are needed before a difference on the large tasks means something has not been established.
-- OpenCode has not been exercised by the benchmark at all.
+Onboarding copies the memory module and the hook registration into the target repository, under `.ariadne/`.
