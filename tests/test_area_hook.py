@@ -97,6 +97,23 @@ class HookCase(unittest.TestCase):
         self.assertEqual(self.run_hook("PostToolUse", "Read", "docs/areas/cli.md"), (0, ""))
         self.assertEqual(self.run_hook("PostToolUse", "Edit", "src/cli.py"), (0, ""))
 
+    def test_excluded_paths_pass(self):
+        self.write("docs/areas/INDEX.md", INDEX.replace("src/storage/**", "src/storage/**, !src/storage/*_pb2.py"))
+        self.assertEqual(self.edit("src/storage/x_pb2.py"), (0, ""))
+        self.assertEqual(self.edit("src/storage/json_store.py")[0], 2)
+
+    def test_the_plugin_copy_stands_aside_for_the_repository_copy(self):
+        def plugin_edit():
+            payload = {"session_id": "p", "cwd": self.root, "hook_event_name": "PreToolUse", "tool_name": "Edit",
+                       "tool_input": {"file_path": os.path.join(self.root, "src/cli.py")}}
+            env = dict(os.environ, ARIADNE_STATE_DIR=self.state, CLAUDE_PROJECT_DIR=self.root)
+            return subprocess.run([sys.executable, HOOK, "--plugin"], input=json.dumps(payload),
+                                  capture_output=True, text=True, env=env).returncode
+        self.write(".claude/settings.json", '{"hooks": {"PreToolUse": [{"hooks": [{"command": "x/area-hook"}]}]}}')
+        self.assertEqual(plugin_edit(), 0)
+        os.remove(os.path.join(self.root, ".claude/settings.json"))
+        self.assertEqual(plugin_edit(), 2)
+
     def test_paths_outside_any_area_pass(self):
         self.assertEqual(self.edit("README.md"), (0, ""))
         self.assertEqual(self.edit("/etc/hosts"), (0, ""))

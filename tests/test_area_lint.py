@@ -197,6 +197,30 @@ class LintCase(unittest.TestCase):
         self.edit("docs/areas/INDEX.md", "| command line, output | src/cli.py |", "| | |")
         self.assertFails("docs/areas/INDEX.md:6", "Terms", "Paths")
 
+    def test_exclusion_globs(self):
+        self.write("src/storage/generated_pb2.py", "")
+        self.edit("docs/areas/INDEX.md", "src/storage/**, src/models.py", "src/storage/**, !src/storage/*_pb2.py, src/models.py")
+        self.assertEqual(self.lint(), (0, ""))
+        self.edit("docs/areas/INDEX.md", "| src/cli.py |", "| src/cli.py, !src/** |")
+        self.assertFails("docs/areas/INDEX.md:6", "exclusions leave cli.md with no file")
+
+    def test_coverage_report(self):
+        self.write("src/storage/generated_pb2.py", "")
+        self.write("src/other/x.py", "")
+        self.edit("docs/areas/INDEX.md", "| src/cli.py |", "| src/cli.py, src/models.py |")
+        p = subprocess.run([sys.executable, LINT, "--root", self.root, "--coverage"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("storage.md: 3", p.stdout)
+        self.assertIn("cli.md: 2", p.stdout)
+        self.assertIn("Files in more than one area: 1", p.stdout)
+        self.assertIn("cli.md + storage.md: 1, e.g. src/models.py", p.stdout)
+        self.assertIn("src/: 1", p.stdout)
+        draft = os.path.join(self.root, "draft.md")
+        with open(draft, "w") as f:
+            f.write("| [all](all.md) | x | src/** |\n")
+        p = subprocess.run([sys.executable, LINT, "--root", self.root, "--coverage", "--index", draft], capture_output=True, text=True)
+        self.assertIn("all.md: 5", p.stdout)
+
     def test_all_problems_reported_at_once(self):
         self.edit("docs/areas/cli.md", "Source: PR 7\n", "")
         self.edit("docs/areas/storage.md", "Related: cli-1", "Related: cli-9")

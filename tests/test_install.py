@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -83,6 +84,44 @@ class InstallCase(unittest.TestCase):
         p = subprocess.run([self.path(".git/hooks/pre-commit")], cwd=self.root, capture_output=True, text=True)
         self.assertEqual(p.returncode, 1)
         self.assertIn("cli.md does not exist", p.stdout)
+
+    def test_in_a_linked_worktree_the_hook_goes_to_the_shared_hooks_folder(self):
+        g = ["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(g + ["commit", "-q", "--allow-empty", "-m", "init"], check=True)
+        tree = os.path.join(self.root, "wt")
+        subprocess.run(g + ["worktree", "add", "-q", tree], check=True, capture_output=True)
+        p = subprocess.run([sys.executable, INSTALL, tree], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(os.path.exists(self.path(".git/hooks/pre-commit")))
+        # the main checkout has no record: the shared hook must let its commits through
+        ok = subprocess.run([self.path(".git/hooks/pre-commit")], cwd=self.root)
+        self.assertEqual(ok.returncode, 0)
+
+    def test_pre_commit_framework_gets_a_snippet_and_no_git_hook(self):
+        with open(self.path(".pre-commit-config.yaml"), "w") as f:
+            f.write("repos: []\n")
+        out = self.install()
+        self.assertIn("ACTION", out)
+        self.assertIn("ariadne-area-lint", out)
+        self.assertFalse(os.path.exists(self.path(".git/hooks/pre-commit")))
+
+    def test_ignored_settings_file_is_reported(self):
+        with open(self.path(".gitignore"), "w") as f:
+            f.write(".claude/\n")
+        self.assertIn("ignored by git", self.install())
+        os.remove(self.path(".gitignore"))
+        self.assertNotIn("ignored by git", self.install())
+
+    def test_vendored_scripts_survive_a_strict_host_linter(self):
+        if not shutil.which("ruff"):
+            self.skipTest("ruff is not installed")
+        with open(self.path("pyproject.toml"), "w") as f:
+            f.write('[tool.ruff]\nline-length = 100\n[tool.ruff.lint]\nselect = ["E", "F", "I", "B", "UP", "SIM"]\n')
+        self.install()
+        files = [self.path(".ariadne/bin/" + n) for n in ("area-hook", "area-lint", "areas.py")]
+        for command in (["ruff", "check"], ["ruff", "format", "--check"]):
+            p = subprocess.run(command + files, cwd=self.root, capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
 
 if __name__ == "__main__":

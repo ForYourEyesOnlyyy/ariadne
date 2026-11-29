@@ -1,9 +1,20 @@
 #!/usr/bin/env python3
 """Check the record of decisions under the areas folder. Exit 1 and say what to fix.
 
-Run by git at commit and by CI; nobody needs to call it by hand.
-Usage: area-lint [--root DIR]
+Run by the hook after an edit to the record, by git at commit and by CI.
+Usage: area-lint [--root DIR] [--coverage [--index FILE]]
+
+--coverage prints how the index's globs divide the repository's files, for whoever is
+drawing the area map: files per area, files in more than one area, files in none.
+--index reads a draft index from another place, before the record is installed.
 """
+
+# Vendored into repositories by Ariadne. It is not the host project's code, so it is
+# exempt from the host's formatter and linters.
+# fmt: off
+# ruff: noqa
+# flake8: noqa
+# mypy: ignore-errors
 
 import os
 import subprocess
@@ -63,6 +74,9 @@ def lint(root):
             if not any(pattern.match(f) for f in files):
                 say("INDEX.md", row.line,
                     f"{glob} matches no file. Fix: update the glob to where the code is now.")
+        if row.globs and not any(row.matches(f) for f in files):
+            say("INDEX.md", row.line,
+                f"the exclusions leave {row.file} with no file. Fix: narrow the ! globs.")
     for name in on_disk:
         if name not in listed:
             say(name, 1, "no row in INDEX.md. Fix: add a row with its terms and paths.")
@@ -91,8 +105,7 @@ def lint(root):
                 continue
             dropped = entry.section == "Tried and dropped"
 
-            def bad(text, entry=entry):
-                say(name, entry.line, f"{entry.id}: {text}")
+            bad = lambda text, name=name, entry=entry: say(name, entry.line, f"{entry.id}: {text}")
 
             if by_id[entry.id][1] is not entry:
                 first = by_id[entry.id][0]
@@ -133,8 +146,36 @@ def lint(root):
     return problems
 
 
+def coverage(root, index=None):
+    folder = areas.areas_dir(root)
+    rows = areas.parse_index(index or os.path.join(root, folder, "INDEX.md"))
+    files = [f for f in repo_files(root) if not f.startswith((folder + "/", ".ariadne/"))]
+    per_area, shared, uncovered = {}, {}, {}
+    for f in files:
+        owners = [r.file for r in rows if r.matches(f)]
+        for owner in owners:
+            per_area[owner] = per_area.get(owner, 0) + 1
+        if len(owners) > 1:
+            shared.setdefault(" + ".join(sorted(set(owners))), []).append(f)
+        if not owners:
+            top = f.split("/")[0] + ("/" if "/" in f else "")
+            uncovered[top] = uncovered.get(top, 0) + 1
+    print("Files per area:")
+    for row in rows:
+        print(f"  {row.file}: {per_area.get(row.file, 0)}")
+    print(f"Files in more than one area: {sum(len(v) for v in shared.values())}")
+    for pair, members in sorted(shared.items()):
+        print(f"  {pair}: {len(members)}, e.g. {members[0]}")
+    print(f"Files in no area: {sum(uncovered.values())} of {len(files)}")
+    for top, count in sorted(uncovered.items(), key=lambda kv: -kv[1]):
+        print(f"  {top}: {count}")
+    return 0
+
+
 def main(argv):
     root = argv[argv.index("--root") + 1] if "--root" in argv else areas.repo_root(os.getcwd())
+    if "--coverage" in argv:
+        return coverage(root, argv[argv.index("--index") + 1] if "--index" in argv else None)
     problems = lint(root)
     for problem in problems:
         print(problem)

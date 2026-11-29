@@ -5,17 +5,39 @@ Usage: install <repo-root> [--areas DIR]
 
 Copies the hook and the linter to .ariadne/bin, creates the areas folder with an empty
 index, registers the hook in .claude/settings.json and the linter as git's pre-commit.
-It never overwrites an existing index, area file, setting or git hook.
+It never overwrites an existing index, area file, setting or git hook. Lines it prints
+that start with ACTION or NOTE need a person or the onboarding agent to act on them.
 """
 
 import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-PRE_COMMIT = '#!/bin/sh\nexec python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"\n'
+# Guarded, because git hooks are shared by every worktree and not all have the record.
+PRE_COMMIT = """#!/bin/sh
+lint="$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"
+[ -f "$lint" ] || exit 0
+exec python3 "$lint"
+"""
+FRAMEWORK_SNIPPET = """\
+  - repo: local
+    hooks:
+      - id: ariadne-area-lint
+        name: ariadne record lint
+        entry: python3 .ariadne/bin/area-lint
+        language: system
+        pass_filenames: false
+        always_run: true
+"""
+
+
+def git(root, *args):
+    p = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
+    return p.returncode, p.stdout.strip()
 
 
 def main(argv):
@@ -60,21 +82,35 @@ def main(argv):
             f.write("\n")
 
     print("Installed the memory module: .ariadne/bin, {}/, .claude/settings.json".format(areas))
-    git_hook = os.path.join(root, ".git", "hooks", "pre-commit")
-    if not os.path.isdir(os.path.join(root, ".git")):
-        print("Not a git checkout with its own .git folder: add the linter to pre-commit or CI by hand.")
-    elif os.path.exists(git_hook):
+
+    if git(root, "check-ignore", "-q", ".claude/settings.json")[0] == 0:
+        print("NOTE: .claude/settings.json is ignored by git here, so the hook registration stays in "
+              "this checkout only. Other checkouts get the hook from the Ariadne plugin, or by "
+              "un-ignoring that file.")
+
+    code, hooks_dir = git(root, "rev-parse", "--git-path", "hooks")
+    if code != 0:
+        print("NOTE: not a git repository; add the linter to CI by hand: python3 .ariadne/bin/area-lint")
+        return 0
+    if os.path.exists(os.path.join(root, ".pre-commit-config.yaml")):
+        with open(os.path.join(root, ".pre-commit-config.yaml")) as f:
+            if "ariadne-area-lint" not in f.read():
+                print("ACTION: this repository uses the pre-commit framework. Add this under `repos:` "
+                      "in .pre-commit-config.yaml:\n" + FRAMEWORK_SNIPPET)
+        return 0
+    git_hook = os.path.join(root, hooks_dir, "pre-commit")
+    if os.path.exists(git_hook):
         with open(git_hook) as f:
             existing = f.read()
         if "area-lint" not in existing:
-            print('A pre-commit hook already exists and was left alone. Add this line to it or to CI:\n'
+            print("ACTION: a pre-commit hook already exists and was left alone. Add this line to it:\n"
                   '  python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"')
     else:
         os.makedirs(os.path.dirname(git_hook), exist_ok=True)
         with open(git_hook, "w") as f:
             f.write(PRE_COMMIT)
         os.chmod(git_hook, os.stat(git_hook).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        print("Installed the linter as .git/hooks/pre-commit (local to this clone; add it to CI for everyone).")
+        print("Installed the linter as git's pre-commit hook (local to this clone; add it to CI for everyone).")
     return 0
 
 
