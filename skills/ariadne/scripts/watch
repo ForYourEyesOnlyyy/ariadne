@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""A local page that follows pipeline runs as they happen.
+
+Usage:
+  watch start <slug> --mode quick|full --request "<text>"   open a run and start the page
+  watch step <slug> <step>                                  mark the start of a step
+  watch stop                                                stop the page
+  watch serve [--port N]                                    run the page in the foreground
+
+`start` writes `.ariadne/work/<slug>/ledger.md`, starts the page in the background if it
+is not already running for this repository, and prints its URL. `step` appends a
+timestamped `step:` line to that ledger. The page reads the ledger, the change note,
+the dispatch log written by `progress-hook`, and `.ariadne/runs.jsonl`. It binds to
+127.0.0.1 only, and exits by itself once no run has been active for --linger minutes.
+`watch: off` in `.ariadne/config.yaml` keeps the ledger and starts no page.
+Python 3 standard library only.
+"""
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+PAGE = os.path.join(HERE, "watch.html")
+FIRST_PORT, PORT_TRIES = 4747, 20
+STALE_SECONDS = 2 * 3600
+
+RAILS = {
+    "full": [("prior-work", "Prior work"), ("clarify", "Clarify"), ("note", "Change note"),
+             ("check", "Check"), ("approval", "Approval"), ("execute", "Waves"),
+             ("record", "Record"), ("final-review", "Final review"), ("done", "Done")],
+    "quick": [("prior-work", "Prior work"), ("locate", "Locate"), ("test", "Failing test"),
+              ("checks", "Checks"), ("record", "Record"), ("done", "Done")],
+}
+
+STEP = re.compile(r"^step:\s*(\S+)(?:\s*\((\S+)\))?\s*$")
+HEADER = re.compile(r"^(mode|request|branch|started|base):\s*(.*)$")
+WAVE_BASE = re.compile(r"^wave\s+(\d+)\s+base:")
+TASK = re.compile(r"^### (T\d+):\s*(.*)$")
+TAG = re.compile(r"\s+(?:wave|risk|covers):.*$")
+WAVES_LINE = re.compile(r"(\d+)\s*\(([^)]*)\)")
+
+
+def utc(t=None):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def parse_time(text):
+    try:
+        return time.mktime(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+    except (TypeError, ValueError):
+        return None
+
+
+def repo_root(start):
+    p = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else os.path.abspath(start)
+
+
+def config(root, key):
+    try:
+        with open(os.path.join(root, ".ariadne", "config.yaml")) as f:
+            for line in f:
+                m = re.match(r"^" + key + r":\s*(\S+)", line)
+                if m:
+                    return m.group(1).strip("\"'")
+    except OSError:
+        pass
+    return None
+
+
+def read_lines(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
+# ---------------------------------------------------------------- state
+
+
+def parse_ledger(lines):
+    out = {"steps": [], "wave_bases": [], "rulings": 0, "tail": []}
+    for line in lines:
+        s = line.strip()
+        m = STEP.match(s)
+        if m:
+            out["steps"].append({"name": m.group(1), "t": m.group(2)})
+            continue
+        m = HEADER.match(s)
+        if m and (m.group(1) not in out or m.group(1) == "mode"):
+            out[m.group(1)] = m.group(2).strip()
+        m = WAVE_BASE.match(s)
+        if m:
+            out["wave_bases"].append(m.group(1))
+        if s.startswith("Ruling:"):
+            out["rulings"] += 1
+    out["tail"] = [l for l in lines if l.strip() and not STEP.match(l.strip())][-14:]
+    return out
+
+
+def parse_note(lines):
+    tasks, design, section = [], set(), None
+    for line in lines:
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        if section != "Tasks":
+            continue
+        if line.startswith("Waves:"):
+            for n, inside in WAVES_LINE.findall(line):
+                if re.search(r"design-review:\s*yes", inside):
+                    design.add(n)
+            continue
+        m = TASK.match(line)
+        if m:
+            rest = m.group(2)
+            wave = re.search(r"\bwave:\s*(\d+)", rest)
+            risk = re.search(r"\brisk:\s*(\S+)", rest)
+            tasks.append({"id": m.group(1), "name": TAG.sub("", rest).strip(),
+                          "wave": wave.group(1) if wave else "1", "risk": risk.group(1) if risk else "normal"})
+    return tasks, design
+
+
+def parse_events(lines):
+    agents, by_id = [], {}
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("event") == "dispatch":
+            a = dict(e, start=e.get("t"), end=None)
+            a.pop("event", None)
+            a.pop("t", None)
+            agents.append(a)
+            if e.get("id"):
+                by_id[e["id"]] = a
+        elif e.get("event") == "reply":
+            a = by_id.get(e.get("id")) if e.get("id") else None
+            if a is None and not e.get("id"):
+                key = [e.get(k) for k in ("role", "task", "wave", "lens")]
+                a = next((x for x in agents if x.get("end") is None and
+                          [x.get(k) for k in ("role", "task", "wave", "lens")] == key), None)
+            if a is None:
+                a = dict(e, start=None)
+                a.pop("event", None)
+                a.pop("t", None)
+                agents.append(a)
+            a["end"] = e.get("t")
+            for key in ("status", "blocker", "warning", "info"):
+                if key in e:
+                    a[key] = e[key]
+    return agents
+
+
+def wave_state(n, tasks, agents, based, design):
+    ids = {t["id"] for t in tasks}
+    verify = [a for a in agents if a["role"] in ("verifier", "reviewer") and
+              (a.get("wave") == n or a.get("task") in ids) and a.get("lens") != "final"]
+    fixes = [a for a in agents if a["role"] == "executor" and a.get("fix") and a.get("wave") == n]
+    out_tasks = []
+    for t in tasks:
+        runs = [a for a in agents if a["role"] == "executor" and a.get("task") == t["id"] and not a.get("fix")]
+        last = runs[-1] if runs else None
+        status = "pending"
+        if last:
+            status = "running" if not last.get("end") else {
+                "DONE_WITH_CONCERNS": "concerns", "BLOCKED": "blocked",
+                "NEEDS_CONTEXT": "needs-context"}.get(last.get("status"), "done")
+        out_tasks.append(dict(t, status=status, dispatches=len(runs),
+                              start=last.get("start") if last else None,
+                              end=last.get("end") if last else None))
+    if verify:
+        latest = {}
+        for a in verify:
+            latest[(a["role"], a.get("lens"), a.get("task"))] = a
+        if any(not a.get("end") for a in verify):
+            status = "verifying"
+        elif fixes and not fixes[-1].get("end"):
+            status = "fixing"
+        elif any(a.get("blocker") or a.get("warning") for a in latest.values()):
+            status = "stopped" if len(fixes) >= 2 and all(
+                (a.get("start") or "") >= (fixes[-1].get("end") or "") for a in latest.values()) else "fixing"
+        else:
+            status = "passed"
+        for t in out_tasks:
+            if t["status"] in ("done", "concerns"):
+                t["status"] = "verified" if status == "passed" else "merged"
+    elif based or any(t["status"] != "pending" for t in out_tasks):
+        status = "building"
+    else:
+        status = "pending"
+    return {"n": n, "status": status, "design_review": n in design, "tasks": out_tasks,
+            "fix_rounds": len(fixes)}
+
+
+def run_state(root, slug, runs_log):
+    folder = os.path.join(root, ".ariadne", "work", slug)
+    ledger_path = os.path.join(folder, "ledger.md")
+    ledger = parse_ledger(read_lines(ledger_path))
+    tasks, design = parse_note(read_lines(os.path.join(folder, "note.md")))
+    agents = parse_events(read_lines(os.path.join(folder, "events.jsonl")))
+    mode = ledger.get("mode") or ("full" if tasks or agents else "quick")
+    mode = mode if mode in RAILS else "full"
+
+    steps = ledger["steps"]
+    current = steps[-1]["name"] if steps else ("execute" if agents and mode == "full" else None)
+    logged = runs_log.get(slug)
+    done = current == "done" or logged is not None
+    if done:
+        current = "done"
+    names = [k for k, _ in RAILS[mode]]
+    first = "locate" if mode == "quick" else "clarify"
+    step_times = {s["name"]: s["t"] for s in steps}
+    if ledger.get("started"):
+        step_times.setdefault(first, ledger["started"])
+    reached = names.index(current) if current in names else (names.index(first) if current is None else -1)
+    rail = []
+    for i, (key, label) in enumerate(RAILS[mode]):
+        if done:
+            state = "done"
+        elif key == "prior-work" or (reached >= 0 and i < reached):
+            state = "done"
+        elif i == reached:
+            state = "waiting" if key == "approval" else "active"
+        else:
+            state = "pending"
+        if mode == "full" and key == "check" and not done and any(
+                a["role"] == "checker" and not a.get("end") for a in agents):
+            state = "active"
+        rail.append({"key": key, "label": label, "state": state, "t": step_times.get(key)})
+    if current and current not in names:
+        rail.append({"key": current, "label": current, "state": "done" if done else "active",
+                     "t": step_times.get(current)})
+
+    waves = []
+    numbers = sorted({t["wave"] for t in tasks} | set(ledger["wave_bases"]), key=int)
+    for n in numbers:
+        waves.append(wave_state(n, [t for t in tasks if t["wave"] == n], agents,
+                                n in ledger["wave_bases"], design))
+
+    dispatches, findings = {}, {"blocker": 0, "warning": 0, "info": 0}
+    for a in agents:
+        dispatches[a["role"]] = dispatches.get(a["role"], 0) + 1
+        for k in findings:
+            findings[k] += a.get(k) or 0
+
+    times = [os.path.getmtime(p) for p in (ledger_path, os.path.join(folder, "note.md"),
+                                           os.path.join(folder, "events.jsonl")) if os.path.exists(p)]
+    last_activity = max(times) if times else 0
+    starts = [parse_time(s["t"]) for s in steps if s.get("t")] + [parse_time(ledger.get("started"))]
+    starts = [s for s in starts if s]
+    started = min(starts) if starts else (min(times) if times else None)
+    ended = None
+    if done:
+        ends = [parse_time(s["t"]) for s in steps if s["name"] == "done" and s.get("t")]
+        ended = ends[0] if ends else last_activity
+    status = "done" if done else ("waiting" if current == "approval" else "running")
+    if not done and time.time() - last_activity > STALE_SECONDS:
+        status = "stale"
+
+    return {
+        "slug": slug, "mode": mode, "request": ledger.get("request") or "", "branch": ledger.get("branch") or "",
+        "status": status, "current": current, "started": utc(started) if started else None,
+        "ended": utc(ended) if ended else None, "last_activity": utc(last_activity) if last_activity else None,
+        "rail": rail, "waves": waves, "agents": agents,
+        "running": [a for a in agents if not a.get("end")] if not done else [],
+        "dispatches": dispatches, "findings": findings, "rulings": ledger["rulings"],
+        "fix_rounds": sum(w["fix_rounds"] for w in waves), "tail": ledger["tail"],
+        "run_log": logged,
+    }
+
+
+def load_runs_log(root):
+    out = {}
+    for line in read_lines(os.path.join(root, ".ariadne", "runs.jsonl")):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and e.get("slug"):
+            out[e["slug"]] = e
+    return out
+
+
+def state(root):
+    base = os.path.join(root, ".ariadne", "work")
+    runs_log = load_runs_log(root)
+    runs = []
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        names = []
+    for name in names:
+        folder = os.path.join(base, name)
+        if os.path.isdir(folder) and (os.path.exists(os.path.join(folder, "ledger.md")) or
+                                      os.path.exists(os.path.join(folder, "events.jsonl"))):
+            runs.append(run_state(root, name, runs_log))
+    order = {"running": 0, "waiting": 0, "stale": 1, "done": 2}
+    runs.sort(key=lambda r: r["last_activity"] or "", reverse=True)
+    runs.sort(key=lambda r: order[r["status"]])
+    return {"repo": os.path.basename(root), "root": root, "now": utc(), "runs": runs}
+
+
+def fingerprint(root):
+    parts = []
+    base = os.path.join(root, ".ariadne", "work")
+    paths = [os.path.join(root, ".ariadne", "runs.jsonl")]
+    try:
+        for name in os.listdir(base):
+            for f in ("ledger.md", "note.md", "events.jsonl"):
+                paths.append(os.path.join(base, name, f))
+    except OSError:
+        pass
+    for p in sorted(paths):
+        try:
+            st = os.stat(p)
+            parts.append("{}:{}:{}".format(p, st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    return "|".join(parts)
+
+
+# ---------------------------------------------------------------- server
+
+
+class Handler(BaseHTTPRequestHandler):
+    root = None
+    port = None
+    touched = None
+
+    def log_message(self, *args):
+        pass
+
+    def allowed_host(self):
+        host = (self.headers.get("Host") or "").lower()
+        return host in ("127.0.0.1:{}".format(self.port), "localhost:{}".format(self.port))
+
+    def send(self, code, body, kind):
+        data = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self.allowed_host():
+            return self.send(403, "forbidden", "text/plain")
+        Handler.touched = time.time()
+        path = self.path.split("?")[0]
+        if path == "/":
+            with open(PAGE, "rb") as f:
+                return self.send(200, f.read(), "text/html; charset=utf-8")
+        if path == "/state":
+            return self.send(200, json.dumps(state(self.root)), "application/json")
+        if path == "/health":
+            return self.send(200, json.dumps({"root": self.root, "pid": os.getpid()}), "application/json")
+        if path == "/events":
+            return self.stream()
+        return self.send(404, "not found", "text/plain")
+
+    def stream(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        last, beat = None, 0.0
+        try:
+            while True:
+                fp = fingerprint(self.root)
+                if fp != last:
+                    last = fp
+                    self.wfile.write(b"data: " + json.dumps(state(self.root)).encode() + b"\n\n")
+                    self.wfile.flush()
+                elif time.time() - beat > 15:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    beat = time.time()
+                time.sleep(0.5)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
+
+def info_path(root):
+    return os.path.join(root, ".ariadne", "work", ".watch.json")
+
+
+def running_url(root):
+    """The URL of this repository's page if it is up, else None."""
+    try:
+        with open(info_path(root)) as f:
+            info = json.load(f)
+        with urllib.request.urlopen("http://127.0.0.1:{}/health".format(info["port"]), timeout=1) as r:
+            if json.load(r).get("root") == root:
+                return info["url"]
+    except Exception:
+        pass
+    return None
+
+
+def serve(root, port, linger):
+    server = None
+    for p in ([port] if port else range(FIRST_PORT, FIRST_PORT + PORT_TRIES)):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", p), Handler)
+            break
+        except OSError:
+            continue
+    if server is None:
+        sys.exit("watch: no free port from {}".format(port or FIRST_PORT))
+    server.daemon_threads = True
+    port = server.server_address[1]
+    Handler.root, Handler.port, Handler.touched = root, port, time.time()
+    url = "http://127.0.0.1:{}/".format(port)
+    os.makedirs(os.path.dirname(info_path(root)), exist_ok=True)
+    with open(info_path(root), "w") as f:
+        json.dump({"pid": os.getpid(), "port": port, "url": url, "started": utc()}, f)
+
+    def idle_exit():
+        quiet_since = time.time()
+        while True:
+            time.sleep(5)
+            live = any(r["status"] in ("running", "waiting") for r in state(root)["runs"])
+            if live:
+                quiet_since = time.time()
+            elif time.time() - max(quiet_since, Handler.touched or 0) > linger * 60:
+                server.shutdown()
+                return
+
+    if linger > 0:
+        threading.Thread(target=idle_exit, daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *a: threading.Thread(target=server.shutdown).start())
+    print(url, flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        try:
+            with open(info_path(root)) as f:
+                if json.load(f).get("pid") == os.getpid():
+                    os.remove(info_path(root))
+        except Exception:
+            pass
+
+
+def launch(root, linger):
+    """Start the page in the background unless it is running; return its URL."""
+    url = running_url(root)
+    if url:
+        return url
+    log = open(os.path.join(root, ".ariadne", "work", ".watch.log"), "a")
+    subprocess.Popen([sys.executable, os.path.realpath(__file__), "serve", "--repo", root,
+                      "--linger", str(linger)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                     start_new_session=True, close_fds=True)
+    log.close()
+    for _ in range(50):
+        time.sleep(0.1)
+        url = running_url(root)
+        if url:
+            return url
+    return None
+
+
+def append(path, text):
+    with open(path, "a") as f:
+        f.write(text + "\n")
+
+
+def cmd_start(root, args):
+    if not re.match(r"^[\w.-]+$", args.slug):
+        sys.exit("watch: the slug may hold letters, digits, '.', '_' and '-' only")
+    folder = os.path.join(root, ".ariadne", "work", args.slug)
+    os.makedirs(folder, exist_ok=True)
+    ignore = os.path.join(root, ".ariadne", ".gitignore")
+    if not os.path.exists(ignore):
+        append(ignore, "work/\nruns.jsonl")
+    ledger = os.path.join(folder, "ledger.md")
+    if read_lines(ledger):
+        if parse_ledger(read_lines(ledger)).get("mode") != args.mode:
+            append(ledger, "mode: {}".format(args.mode))
+    else:
+        branch = subprocess.run(["git", "-C", root, "branch", "--show-current"],
+                                capture_output=True, text=True).stdout.strip()
+        request = " ".join((args.request or "").split())
+        append(ledger, "mode: {}\nrequest: {}\nbranch: {}\nstarted: {}\n".format(
+            args.mode, request, branch, utc()))
+    if (config(root, "watch") or "").lower() in ("off", "false", "no"):
+        print("Run folder: {} (progress page is off)".format(folder))
+        return
+    url = launch(root, args.linger)
+    print("Progress: {}".format(url) if url else "watch: the page did not start; see .ariadne/work/.watch.log")
+
+
+def cmd_step(root, args):
+    ledger = os.path.join(root, ".ariadne", "work", args.slug, "ledger.md")
+    if not os.path.exists(ledger):
+        sys.exit("watch: no run '{}'; run `watch start` first".format(args.slug))
+    append(ledger, "step: {} ({})".format(args.step, utc()))
+
+
+def cmd_stop(root, args):
+    try:
+        with open(info_path(root)) as f:
+            pid = json.load(f)["pid"]
+        os.kill(pid, signal.SIGTERM)
+        print("Stopped the page (pid {})".format(pid))
+    except (OSError, ValueError, KeyError):
+        print("The page is not running")
+    try:
+        os.remove(info_path(root))
+    except OSError:
+        pass
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="watch", description="A local page that follows pipeline runs.")
+    ap.add_argument("--repo", default=None, help="repository root (default: the git root of the current folder)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("start")
+    s.add_argument("slug")
+    s.add_argument("--mode", choices=sorted(RAILS), required=True)
+    s.add_argument("--request", default="")
+    s.add_argument("--linger", type=float, default=10.0)
+    st = sub.add_parser("step")
+    st.add_argument("slug")
+    st.add_argument("step")
+    sub.add_parser("stop")
+    sv = sub.add_parser("serve")
+    sv.add_argument("--port", type=int, default=0)
+    sv.add_argument("--linger", type=float, default=0.0, help="exit after this many idle minutes (0: never)")
+    sv.add_argument("--repo", dest="repo_sub", default=None)
+    args = ap.parse_args(argv)
+    root = os.path.realpath(getattr(args, "repo_sub", None) or args.repo or repo_root(os.getcwd()))
+    if args.cmd == "start":
+        cmd_start(root, args)
+    elif args.cmd == "step":
+        cmd_step(root, args)
+    elif args.cmd == "stop":
+        cmd_stop(root, args)
+    else:
+        serve(root, args.port, args.linger)
+
+
+if __name__ == "__main__":
+    main()

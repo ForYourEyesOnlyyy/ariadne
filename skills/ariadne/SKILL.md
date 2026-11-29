@@ -60,15 +60,28 @@ When nobody will answer, build nothing that conflicts. The conflict message is t
 
 ## Mode
 
-Read as much code as the choice needs, change nothing, then print one line: `Mode: quick (<why>)` or `Mode: full (<why>)`.
+Read as much code as the choice needs, change nothing, then print one line: `Mode: quick (<why>)` or `Mode: full (<why>)`. Then open the run (Progress, below).
 
 Quick when all of these hold: about three source files or fewer, plus tests; one area; no storage format or public interface beyond what the request spells out; no parts worth building in parallel. Otherwise full.
 
-Size alone decides. An agreed override does not make a change full. When unsure, start quick. The moment the change outgrows the test, print `Mode: full (outgrew quick: <why>)` and continue in full mode with what you have.
+Size alone decides. An agreed override does not make a change full. When unsure, start quick. The moment the change outgrows the test, print `Mode: full (outgrew quick: <why>)`, run `watch start` again with `--mode full`, and continue in full mode with what you have.
+
+## Progress
+
+Right after the Mode line, pick a short slug for the change and open the run:
+
+    python3 SKILL/scripts/watch start <slug> --mode <quick|full> --request "<the request, under 80 characters>"
+
+It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, with the Mode line. Then mark each step as it starts with `python3 SKILL/scripts/watch step <slug> <step>`:
+
+- Quick: `test` at step 2, `checks` at 3, `record` at 4, `done` after the run log line.
+- Full: `clarify`, `note`, `check`, `approval` when you ask for it, `execute` before the first wave, `record`, `final-review`, and `done` after the run log line.
+
+A hook logs each dispatch and reply for the page; you log nothing extra. If `watch` fails, say so once and carry on: the page never stops a run. With `watch: off` in `.ariadne/config.yaml`, `start` writes the ledger and starts no page.
 
 ## Quick mode
 
-You build it yourself. No note, no agents.
+You build it yourself. No note, no agents; the run folder holds only the ledger.
 
 1. Locate the code. Do step 4 of Prior work.
 2. Write a failing test for the bug or the new behaviour, then make it pass with the smallest change. If the project has no tests for this code, say so and verify by running it.
@@ -79,7 +92,7 @@ You build it yourself. No note, no agents.
 
 ## Full mode
 
-Working paper goes in `.ariadne/work/<slug>/`, which is untracked: `note.md`, `ledger.md`, reports and review packages. Pick a short slug for the change.
+Working paper goes in the run folder `.ariadne/work/<slug>/`, which is untracked: `note.md`, `ledger.md`, reports and review packages.
 
 | Step | Read first | What happens |
 |---|---|---|
@@ -139,9 +152,9 @@ Before any dispatch, read the ledger and `git log`. After a context compaction, 
 
 At the end of every run append one line to `.ariadne/runs.jsonl`:
 
-    {"date":"2026-11-28","mode":"full","tasks":5,"waves":2,"dispatches":{"executor":6,"checker":1,"verifier":2,"reviewer":1},"fix_rounds":1,"findings":{"blocker":0,"warning":2,"info":3},"minutes":41,"skill":"0.1.1"}
+    {"date":"2026-11-28","mode":"full","tasks":5,"waves":2,"dispatches":{"executor":6,"checker":1,"verifier":2,"reviewer":1},"fix_rounds":1,"findings":{"blocker":0,"warning":2,"info":3},"minutes":41,"slug":"rate-limit","skill":"0.1.1"}
 
-Quick mode writes `"mode":"quick"` with zero tasks, waves and dispatches.
+`slug` is the run's slug. Quick mode writes `"mode":"quick"` with zero tasks, waves and dispatches.
 
 ## Catching someone up
 

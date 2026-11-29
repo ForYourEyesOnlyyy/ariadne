@@ -1,0 +1,333 @@
+"""The progress page: the dispatch hook, the run folder commands, the derived state and the server."""
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "skills", "ariadne", "scripts")
+PROMPTS = os.path.join(ROOT, "skills", "ariadne", "prompts")
+HOOK = os.path.join(SCRIPTS, "progress-hook")
+WATCH = os.path.join(SCRIPTS, "watch")
+
+
+def load(path, name):
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+watch = load(WATCH, "ariadne_watch")
+hook = load(HOOK, "ariadne_progress_hook")
+
+NOTE = """# Rate limiting
+
+## Tasks
+
+Waves: 1 (T1, T2), 2 (T3, design-review: yes)
+
+### T1: Token bucket store   wave: 1   risk: risky   covers: D-1, A-1
+Files: src/bucket.py
+### T2: Config loading   wave: 1   risk: normal   covers: D-2
+### T3: Middleware   wave: 2   risk: normal   covers: A-2
+"""
+
+
+class RunCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        self.n = 0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def path(self, *parts):
+        return os.path.join(self.root, *parts)
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, WATCH, "--repo", self.root] + list(args),
+                              capture_output=True, text=True)
+
+    def open_run(self, slug="rate", mode="full"):
+        os.makedirs(self.path(".ariadne"), exist_ok=True)
+        with open(self.path(".ariadne", "config.yaml"), "w") as f:
+            f.write("watch: off\n")
+        p = self.cli("start", slug, "--mode", mode, "--request", "Add rate limiting")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return self.path(".ariadne", "work", slug)
+
+    def dispatch(self, role, lines, reply=None, use_id=True):
+        self.n += 1
+        prompt = "\n".join([os.path.join(PROMPTS, role + ".md")] + lines)
+        event = {"tool_name": "Agent", "cwd": self.root, "tool_input": {"prompt": prompt}}
+        if use_id:
+            event["tool_use_id"] = "call{}".format(self.n)
+        self.run_hook(dict(event, hook_event_name="PreToolUse"))
+        if reply is not None:
+            self.run_hook(dict(event, hook_event_name="PostToolUse",
+                               tool_response={"content": [{"type": "text", "text": reply}]}))
+
+    def run_hook(self, event):
+        p = subprocess.run([sys.executable, HOOK], input=json.dumps(event), capture_output=True, text=True,
+                           env=dict(os.environ, CLAUDE_PROJECT_DIR=self.root))
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, "")
+
+    def events(self, slug="rate"):
+        with open(self.path(".ariadne", "work", slug, "events.jsonl")) as f:
+            return [json.loads(l) for l in f]
+
+    def run_state(self, slug="rate"):
+        return next(r for r in watch.state(self.root)["runs"] if r["slug"] == slug)
+
+
+class HookTest(RunCase):
+    def test_a_role_dispatch_and_its_reply_are_logged_in_the_run_folder(self):
+        folder = self.open_run()
+        self.dispatch("executor", ["note: {}/note.md".format(folder), "task: T1",
+                                   "report: {}/T1-report.md".format(folder)], reply="DONE_WITH_CONCERNS\nsee report")
+        events = self.events()
+        self.assertEqual([e["event"] for e in events], ["dispatch", "reply"])
+        self.assertEqual(events[0]["role"], "executor")
+        self.assertEqual(events[0]["task"], "T1")
+        self.assertEqual(events[1]["status"], "DONE_WITH_CONCERNS")
+        self.assertEqual(events[0]["id"], events[1]["id"])
+
+    def test_finding_counts_and_the_wave_of_a_fix_are_read(self):
+        folder = self.open_run()
+        self.dispatch("verifier", ["note: {}/note.md   wave: 1   package: {}/wave1.diff".format(folder, folder)],
+                      reply="BLOCKER 1, WARNING 2, INFO 3\nB: A-1 not met")
+        self.dispatch("executor", ["note: {}/note.md   findings: {}/wave1-findings.md".format(folder, folder)])
+        reply = self.events()[1]
+        self.assertEqual((reply["blocker"], reply["warning"], reply["info"]), (1, 2, 3))
+        fix = self.events()[2]
+        self.assertTrue(fix["fix"])
+        self.assertEqual(fix["wave"], "1")
+
+    def test_a_dispatch_without_a_run_path_goes_to_the_latest_run(self):
+        self.open_run("older")
+        os.utime(self.path(".ariadne", "work", "older", "ledger.md"), (1, 1))
+        self.open_run("newer")
+        self.dispatch("scout", ["question: where is auth", "paths: src/"])
+        self.assertEqual(self.events("newer")[0]["role"], "scout")
+        self.assertFalse(os.path.exists(self.path(".ariadne", "work", "older", "events.jsonl")))
+
+    def test_other_dispatches_and_bad_input_are_ignored_silently(self):
+        folder = self.open_run()
+        self.run_hook({"tool_name": "Agent", "hook_event_name": "PreToolUse", "cwd": self.root,
+                       "tool_input": {"prompt": "Find the flaky test"}})
+        self.run_hook({"tool_name": "Bash", "hook_event_name": "PreToolUse", "cwd": self.root,
+                       "tool_input": {"command": os.path.join(PROMPTS, "executor.md")}})
+        p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(os.path.join(folder, "events.jsonl")))
+
+    def test_reply_text_is_found_in_any_result_shape(self):
+        self.assertEqual(hook.reply_text("DONE"), "DONE")
+        self.assertEqual(hook.reply_text([{"type": "text", "text": "DONE"}]), "DONE")
+        self.assertEqual(hook.reply_text({"content": [{"text": "a"}, {"text": "b"}]}), "a\nb")
+
+
+class CommandTest(RunCase):
+    def test_start_writes_the_ledger_and_the_ignore_file_once(self):
+        folder = self.open_run()
+        ledger = watch.parse_ledger(watch.read_lines(os.path.join(folder, "ledger.md")))
+        self.assertEqual((ledger["mode"], ledger["request"]), ("full", "Add rate limiting"))
+        self.assertIn("work/", watch.read_lines(self.path(".ariadne", ".gitignore")))
+        self.cli("start", "rate", "--mode", "full", "--request", "something else")
+        self.assertEqual(watch.read_lines(os.path.join(folder, "ledger.md")).count("mode: full"), 1)
+
+    def test_watch_off_starts_no_page(self):
+        self.open_run("x", "quick")
+        self.assertFalse(os.path.exists(watch.info_path(self.root)))
+
+    def test_step_appends_a_timestamped_line(self):
+        folder = self.open_run()
+        self.assertEqual(self.cli("step", "rate", "clarify").returncode, 0)
+        last = watch.read_lines(os.path.join(folder, "ledger.md"))[-1]
+        self.assertRegex(last, r"^step: clarify \(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)$")
+
+    def test_step_on_an_unknown_run_and_a_bad_slug_fail(self):
+        self.assertNotEqual(self.cli("step", "nope", "clarify").returncode, 0)
+        self.assertNotEqual(self.cli("start", "../escape", "--mode", "quick").returncode, 0)
+        self.assertFalse(os.path.exists(self.path(".ariadne", "escape")))
+
+    def test_switching_from_quick_to_full_changes_the_mode(self):
+        self.open_run("grow", "quick")
+        self.cli("start", "grow", "--mode", "full")
+        self.assertEqual(self.run_state("grow")["mode"], "full")
+
+
+class StateTest(RunCase):
+    def full_run_to_wave_two(self):
+        folder = self.open_run()
+        with open(os.path.join(folder, "note.md"), "w") as f:
+            f.write(NOTE)
+        for step in ("clarify", "note", "check", "approval", "execute"):
+            self.cli("step", "rate", step)
+        with open(os.path.join(folder, "ledger.md"), "a") as f:
+            f.write("wave 1 base: abc\nRuling: T1 owns the config file\n")
+        note = "note: {}/note.md".format(folder)
+        self.dispatch("executor", [note, "task: T1"], reply="DONE")
+        self.dispatch("executor", [note, "task: T2"], reply="DONE_WITH_CONCERNS")
+        self.dispatch("verifier", [note, "wave: 1", "package: {}/wave1.diff".format(folder)], reply="BLOCKER 0, WARNING 1, INFO 0")
+        self.dispatch("reviewer", ["lens: quality", note, "task: T1"], reply="BLOCKER 0, WARNING 0, INFO 2")
+        return folder, note
+
+    def test_tasks_and_waves_follow_the_dispatches(self):
+        folder, note = self.full_run_to_wave_two()
+        run = self.run_state()
+        self.assertEqual(run["current"], "execute")
+        self.assertEqual([s["state"] for s in run["rail"]][:7],
+                         ["done", "done", "done", "done", "done", "active", "pending"])
+        w1, w2 = run["waves"]
+        self.assertEqual(w1["status"], "fixing")
+        self.assertEqual([t["status"] for t in w1["tasks"]], ["merged", "merged"])
+        self.assertEqual((w1["tasks"][0]["name"], w1["tasks"][0]["risk"]), ("Token bucket store", "risky"))
+        self.assertTrue(w2["design_review"])
+        self.assertEqual(w2["status"], "pending")
+
+        self.dispatch("executor", [note, "findings: {}/wave1-findings.md".format(folder)], reply="DONE")
+        self.dispatch("verifier", [note, "wave: 1", "recheck: {}/wave1-findings.md".format(folder)], reply="BLOCKER 0, WARNING 0, INFO 0")
+        with open(os.path.join(folder, "ledger.md"), "a") as f:
+            f.write("wave 2 base: def\n")
+        self.dispatch("executor", [note, "task: T3"])
+        run = self.run_state()
+        w1, w2 = run["waves"]
+        self.assertEqual(w1["status"], "passed")
+        self.assertEqual(w1["fix_rounds"], 1)
+        self.assertEqual([t["status"] for t in w1["tasks"]], ["verified", "verified"])
+        self.assertEqual((w2["status"], w2["tasks"][0]["status"]), ("building", "running"))
+        self.assertEqual([(a["role"], a.get("task")) for a in run["running"]], [("executor", "T3")])
+        self.assertEqual(run["findings"], {"blocker": 0, "warning": 1, "info": 2})
+        self.assertEqual(run["rulings"], 1)
+        self.assertEqual(run["dispatches"]["executor"], 4)
+
+    def test_approval_shows_as_waiting(self):
+        self.open_run()
+        self.cli("step", "rate", "approval")
+        run = self.run_state()
+        self.assertEqual(run["status"], "waiting")
+        self.assertEqual(next(s for s in run["rail"] if s["key"] == "approval")["state"], "waiting")
+
+    def test_a_run_log_line_with_the_slug_finishes_the_run(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "test")
+        self.assertEqual(self.run_state("q")["status"], "running")
+        with open(self.path(".ariadne", "runs.jsonl"), "a") as f:
+            f.write('{"mode":"quick","minutes":4,"slug":"q"}\nnot json\n')
+        run = self.run_state("q")
+        self.assertEqual(run["status"], "done")
+        self.assertEqual(run["run_log"]["minutes"], 4)
+        self.assertTrue(all(s["state"] == "done" for s in run["rail"]))
+        self.assertEqual(run["running"], [])
+
+    def test_quick_mode_has_its_own_rail(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "checks")
+        rail = self.run_state("q")["rail"]
+        self.assertEqual([s["key"] for s in rail], ["prior-work", "locate", "test", "checks", "record", "done"])
+        self.assertEqual([s["state"] for s in rail], ["done", "done", "done", "active", "pending", "pending"])
+
+    def test_replies_without_a_call_id_close_the_matching_dispatch(self):
+        folder = self.open_run()
+        self.dispatch("checker", ["note: {}/note.md".format(folder)], reply="BLOCKER 0, WARNING 0, INFO 1", use_id=False)
+        run = self.run_state()
+        self.assertEqual(len(run["agents"]), 1)
+        self.assertEqual(run["running"], [])
+
+    def test_runs_waiting_or_running_come_first(self):
+        self.open_run("finished", "quick")
+        self.cli("step", "finished", "done")
+        self.open_run("live", "quick")
+        os.utime(self.path(".ariadne", "work", "live", "ledger.md"), (1e9, 1e9))
+        self.assertEqual([r["slug"] for r in watch.state(self.root)["runs"]], ["live", "finished"])
+
+
+class ServerTest(RunCase):
+    def setUp(self):
+        super().setUp()
+        self.open_run()
+        self.server = watch.ThreadingHTTPServer(("127.0.0.1", 0), watch.Handler)
+        self.server.daemon_threads = True
+        self.port = self.server.server_address[1]
+        watch.Handler.root, watch.Handler.port = self.root, self.port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        super().tearDown()
+
+    def get(self, path, host=None):
+        req = urllib.request.Request("http://127.0.0.1:{}{}".format(self.port, path))
+        if host:
+            req.add_header("Host", host)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, r.headers.get("Content-Type"), r.read()
+
+    def test_the_page_and_the_state_are_served(self):
+        status, kind, body = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", kind)
+        self.assertIn(b"EventSource", body)
+        status, kind, body = self.get("/state")
+        self.assertEqual(json.loads(body)["runs"][0]["slug"], "rate")
+
+    def test_the_stream_sends_the_state_first(self):
+        req = urllib.request.Request("http://127.0.0.1:{}/events".format(self.port))
+        with urllib.request.urlopen(req, timeout=5) as r:
+            line = r.readline()
+        self.assertTrue(line.startswith(b"data: "))
+        self.assertEqual(json.loads(line[6:])["runs"][0]["slug"], "rate")
+
+    def test_other_hosts_and_paths_are_refused(self):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.get("/state", host="attacker.example:{}".format(self.port))
+        self.assertEqual(e.exception.code, 403)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.get("/../../etc/passwd")
+        self.assertEqual(e.exception.code, 404)
+
+
+class PluginTest(unittest.TestCase):
+    def test_the_plugin_registers_the_hook_on_the_agent_tool(self):
+        with open(os.path.join(ROOT, "hooks", "hooks.json")) as f:
+            hooks = json.load(f)["hooks"]
+        for event in ("PreToolUse", "PostToolUse"):
+            group = next(g for g in hooks[event] if "Agent" in g["matcher"].split("|"))
+            self.assertIn("scripts/progress-hook", group["hooks"][0]["command"])
+
+
+class LaunchTest(RunCase):
+    def test_start_launches_one_page_and_stop_ends_it(self):
+        p = self.cli("start", "rate", "--mode", "full", "--request", "x")
+        self.addCleanup(self.cli, "stop")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(p.stdout, r"Progress: http://127\.0\.0\.1:\d+/")
+        url = watch.running_url(self.root)
+        self.assertIsNotNone(url)
+        again = self.cli("start", "other", "--mode", "quick")
+        self.assertIn(url, again.stdout)
+        self.assertIn("Stopped", self.cli("stop").stdout)
+        for _ in range(30):
+            if watch.running_url(self.root) is None:
+                break
+            threading.Event().wait(0.1)
+        self.assertIsNone(watch.running_url(self.root))
+
+
+if __name__ == "__main__":
+    unittest.main()

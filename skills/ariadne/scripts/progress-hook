@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Claude Code hook: log the pipeline's agent dispatches for the progress page.
+
+Registered by the plugin for PreToolUse and PostToolUse on the Agent tool. A dispatch
+whose first line is the path of an Ariadne role prompt (`.../prompts/<role>.md`) is
+appended to `.ariadne/work/<slug>/events.jsonl`; its reply is appended when it returns.
+Every other dispatch is ignored. The hook prints nothing and never blocks: any failure
+exits 0 and the run goes on without the log.
+"""
+
+import json
+import os
+import re
+import sys
+import time
+
+ROLES = ("scout", "executor", "checker", "verifier", "reviewer")
+ROLE_LINE = re.compile(r"prompts/(" + "|".join(ROLES) + r")\.md\s*$")
+FIELD = re.compile(r"(?:^|\s)(note|task|wave|lens|findings|recheck|report|package|workdir|previous|question):\s*(\S+)")
+WORK = re.compile(r"(.*?[/\\]\.ariadne[/\\]work[/\\])([^/\\]+)")
+STATUS = re.compile(r"\b(DONE_WITH_CONCERNS|DONE|BLOCKED|NEEDS_CONTEXT)\b")
+COUNTS = re.compile(r"BLOCKER\s+(\d+),\s*WARNING\s+(\d+),\s*INFO\s+(\d+)")
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def parse_dispatch(prompt):
+    """The role and fields of an Ariadne dispatch message, or None for any other prompt."""
+    lines = [l.strip() for l in (prompt or "").splitlines() if l.strip()]
+    if not lines:
+        return None
+    m = ROLE_LINE.search(lines[0])
+    if not m:
+        return None
+    fields = {}
+    for line in lines[1:]:
+        for key, value in FIELD.findall(line):
+            fields.setdefault(key, value)
+    return m.group(1), fields
+
+
+def reply_text(response):
+    """The text of an Agent tool result, whatever shape it arrives in."""
+    if isinstance(response, str):
+        return response
+    if isinstance(response, list):
+        return "\n".join(reply_text(r) for r in response)
+    if isinstance(response, dict):
+        for key in ("content", "text", "result", "output"):
+            if key in response:
+                return reply_text(response[key])
+    return ""
+
+
+def parse_reply(text):
+    out = {}
+    c = COUNTS.search(text)
+    if c:
+        out["blocker"], out["warning"], out["info"] = (int(x) for x in c.groups())
+    s = STATUS.search(text[:400])
+    if s:
+        out["status"] = s.group(1)
+    return out
+
+
+def work_dir(root, fields):
+    """The run folder named in the dispatch, else the run whose ledger changed last."""
+    for value in fields.values():
+        m = WORK.match(value)
+        if m:
+            return os.path.join(m.group(1), m.group(2))
+    base = os.path.join(root, ".ariadne", "work")
+    best, best_time = None, -1.0
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return None
+    for name in names:
+        ledger = os.path.join(base, name, "ledger.md")
+        try:
+            t = os.path.getmtime(ledger)
+        except OSError:
+            continue
+        if t > best_time:
+            best, best_time = os.path.join(base, name), t
+    return best
+
+
+def main():
+    event = json.load(sys.stdin)
+    if event.get("tool_name") not in ("Agent", "Task"):
+        return
+    tool_input = event.get("tool_input") or {}
+    parsed = parse_dispatch(tool_input.get("prompt"))
+    if not parsed:
+        return
+    role, fields = parsed
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
+    folder = work_dir(root, fields)
+    if not folder or not os.path.isdir(folder):
+        return
+    record = {"t": now(), "id": event.get("tool_use_id") or "", "role": role}
+    for key in ("task", "wave", "lens"):
+        if key in fields:
+            record[key] = fields[key]
+    if "wave" not in record:
+        for key in ("findings", "recheck", "package"):
+            m = re.search(r"wave(\d+)", os.path.basename(fields.get(key, "")))
+            if m:
+                record["wave"] = m.group(1)
+                break
+    if "findings" in fields:
+        record["fix"] = True
+    if "recheck" in fields or "previous" in fields:
+        record["recheck"] = True
+    kind = event.get("hook_event_name")
+    if kind == "PreToolUse":
+        record["event"] = "dispatch"
+    elif kind == "PostToolUse":
+        record["event"] = "reply"
+        record.update(parse_reply(reply_text(event.get("tool_response"))))
+    else:
+        return
+    with open(os.path.join(folder, "events.jsonl"), "a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass
+    sys.exit(0)
