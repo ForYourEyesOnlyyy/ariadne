@@ -7,7 +7,17 @@ Registered for three events (see templates/claude-settings.json):
   PostToolUse on the edit tools  after an edit to the record, run the linter and report
   SessionStart after compaction  forget what was seen, so entries are shown again
 Any failure lets the edit through: a broken record must never block work.
+
+With --plugin (the copy registered by the Ariadne plugin itself) it stands aside when the
+repository has its own copy registered, so the entries are never shown twice.
 """
+
+# Vendored into repositories by Ariadne. It is not the host project's code, so it is
+# exempt from the host's formatter and linters.
+# fmt: off
+# ruff: noqa
+# flake8: noqa
+# mypy: ignore-errors
 
 import hashlib
 import json
@@ -48,6 +58,14 @@ def save(path, seen):
         f.write("\n".join(sorted(seen)))
 
 
+def registered_in_repo(root):
+    try:
+        with open(os.path.join(root, ".claude", "settings.json")) as f:
+            return "area-hook" in f.read()
+    except OSError:
+        return False
+
+
 def main():
     event = json.load(sys.stdin)
     root = os.environ.get("CLAUDE_PROJECT_DIR") or areas.repo_root(event.get("cwd") or os.getcwd())
@@ -55,6 +73,8 @@ def main():
     folder = areas.areas_dir(root)
     index = os.path.join(root, folder, "INDEX.md")
     if not os.path.exists(index):
+        return 0
+    if "--plugin" in sys.argv and registered_in_repo(root):
         return 0
     state = state_file(root, event)
     kind = event.get("hook_event_name")

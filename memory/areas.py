@@ -1,5 +1,12 @@
 """Parsing shared by the Ariadne memory scripts: the index, area files, path globs."""
 
+# Vendored into repositories by Ariadne. It is not the host project's code, so it is
+# exempt from the host's formatter and linters.
+# fmt: off
+# ruff: noqa
+# flake8: noqa
+# mypy: ignore-errors
+
 import os
 import re
 import subprocess
@@ -60,13 +67,19 @@ def split_list(text):
 
 
 class Row:
-    """One index row: an area file, its request terms and its path globs."""
+    """One index row: an area file, its request terms and its path globs.
+
+    A glob starting with "!" takes paths back out, for generated files and the like.
+    """
 
     def __init__(self, line, file, terms, globs):
-        self.line, self.file, self.terms, self.globs = line, file, terms, globs
+        self.line, self.file, self.terms = line, file, terms
+        self.globs = [g for g in globs if not g.startswith("!")]
+        self.excludes = [g[1:] for g in globs if g.startswith("!")]
 
     def matches(self, path):
-        return any(glob_regex(g).match(path) for g in self.globs)
+        return (any(glob_regex(g).match(path) for g in self.globs)
+                and not any(glob_regex(g).match(path) for g in self.excludes))
 
 
 def parse_index(path):

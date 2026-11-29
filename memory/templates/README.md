@@ -4,7 +4,7 @@ This folder records why the code is the way it is: decisions that are in force, 
 
 ## Reading
 
-`INDEX.md` maps each area to the paths it covers. Before changing code under those paths, read the area's file. Follow a `Related:` id into another area file once, and no further.
+`INDEX.md` maps each area to the paths it covers (`**` crosses folders, `*` stays in one segment, a glob starting with `!` takes paths back out). Before changing code under those paths, read the area's file. Follow a `Related:` id into another area file once, and no further.
 
 A change conflicts with the record when it repeats something under "Tried and dropped", reverses something under "In force", or adopts an alternative an entry lists as `Rejected:`. On a conflict, stop before changing any file. Show the entry by id with its recorded reason, say what conflicts, offer the choices with a recommendation, and wait. Going against an entry needs the user's agreement to that entry, named by id.
 
@@ -29,7 +29,9 @@ An entry under `## Tried and dropped`:
     Retry only if: <what would have to change>
     Source: <link>
 
-`<n>` is the next unused number in that file. Ids are never reused or renumbered. An entry is at most 8 lines. `What`, `Why` and `Source` are required in force; `Tried` (or the original `What`), `Dropped because` and `Source` are required when dropped.
+Under In force goes what holds today, including a choice not to do something that was never built: write what holds, and put the unbuilt alternative under `Rejected:`. Under Tried and dropped goes only what was built or seriously attempted and then removed.
+
+`<n>` is the next unused number in that file. Ids are never reused or renumbered. An entry is at most 8 lines. `What`, `Why` and `Source` are required in force; `Tried` (or the original `What`), `Dropped because` and `Source` are required when dropped. Write `Retry only if:` only when the condition is known; never invent one.
 
 ## Changing an entry
 
