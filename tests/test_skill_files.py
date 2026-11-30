@@ -35,6 +35,13 @@ class SkillFilesCase(unittest.TestCase):
             agent = "\n".join(lines(os.path.join(ROOT, "agents", "ariadne-{}.md".format(role))))
             self.assertIn("name: ariadne-" + role, agent)
 
+    def test_model_tiers(self):
+        expected = {"scout": "haiku", "executor": "sonnet", "checker": "sonnet",
+                    "verifier": "inherit", "reviewer": "inherit"}
+        for role, model in expected.items():
+            agent = lines(os.path.join(ROOT, "agents", "ariadne-{}.md".format(role)))
+            self.assertIn("model: " + model, agent, role)
+
     def test_no_fenced_code_in_the_note_template(self):
         note = lines(os.path.join(SKILL, "references", "note.md"))
         self.assertFalse([l for l in note if l.strip().startswith("```")])

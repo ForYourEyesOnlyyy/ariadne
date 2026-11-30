@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Model tiers
+- Verifier and reviewer run on the session's own model instead of a named one, so the top tier follows whatever the user chose. Scout stays on the cheapest model, executor and checker on the mid tier.
+- A project can override a role's model with a `models:` block in `.ariadne/config.yaml`. There is no script for this.
+
 Live progress page
 - `scripts/watch` serves a local page that follows a run as it happens, in plain language: the stage it is at, one sentence on what is happening now, each part being built with its status, and a collapsed history. Standard library only, bound to 127.0.0.1, it exits on its own once runs go idle.
 - Both modes open a run folder with `watch start` and mark steps with `watch step`. Quick mode now keeps a ledger.

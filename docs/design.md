@@ -221,7 +221,7 @@ Choose mode by size  →  prints "Mode: quick (…)" or "Mode: full (…)"
 6. **Record.** Write the approved entries into the area files. Any decided mid-flight are proposed and approved first. **(v2)** No Changes line.
 7. **Final review.** One review of the whole branch for problems that span waves, skipped on a one-wave branch.
 
-Reviews work from a diff package produced by a script, never from a description. Roles ship as named agents with model tiers (cheap for scouting, mid for executors and the checker, most capable for the verifier and reviewers). Working paper lives in an untracked `.ariadne/work/<slug>/` folder with a ledger that the agent trusts over its own recollection after a compaction.
+Reviews work from a diff package produced by a script, never from a description. Roles ship as named agents, and each agent file sets its model: the cheapest for scouting, the mid tier for executors and the checker, and the session's own model for the verifier and reviewers, so the top tier follows what the user chose. A project can override a role with a `models:` block in `.ariadne/config.yaml`. There is no script or CLI for model mapping; the earlier one went unused. Working paper lives in an untracked `.ariadne/work/<slug>/` folder with a ledger that the agent trusts over its own recollection after a compaction.
 
 When nobody will answer: a conflicting part is not built, clarify takes its own recommended answers and marks them, the note counts as approved when the checker passes, proposed entries are left as proposals for a person to approve, and the final report lists every assumption.
 
@@ -274,9 +274,9 @@ Tags: a task is `risky` when it changes an interface used outside the task, a pe
 | Scout | Read-only mapping of several areas at once | cheapest fast |
 | Executor, fix agent | Builds one task; reads the note's header and its own task only | mid |
 | Checker | Audits the note before approval | mid |
-| Verifier | Goal-backward verification of a wave | most capable |
-| Quality reviewer | Risky tasks; final review | most capable |
-| Design reviewer | Waves tagged for design review | most capable |
+| Verifier | Goal-backward verification of a wave | the session's model |
+| Quality reviewer | Risky tasks; final review | the session's model |
+| Design reviewer | Waves tagged for design review | the session's model |
 
 Contracts:
 
