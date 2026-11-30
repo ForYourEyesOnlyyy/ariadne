@@ -292,6 +292,15 @@ Contracts:
 - Ledger: appended as things happen, including `Ruling:` lines for decisions made mid-flight. After a context compaction the agent trusts the ledger and `git log` over recollection; dispatching finished work twice is the most expensive mistake.
 - Run log `.ariadne/runs.jsonl`, untracked: one JSON line per run with mode, tasks, waves, dispatches by role, fix rounds, findings by severity, wall time, skill version. This is the measure on real work, as opposed to the benchmark.
 
+### Watching a run
+
+A run can be followed live in a browser. `scripts/watch start` opens the run folder in both modes and starts a page on 127.0.0.1; `watch step` appends a timestamped `step:` line to the ledger as each step begins. A plugin hook on the Agent tool appends each role dispatch and its reply (status word or finding counts) to `events.jsonl` in the run folder, so the agent logs nothing extra and the log survives a compaction. The page derives everything else from files the run already writes: the note's tasks and waves, the ledger's `wave <n> base:` and `Ruling:` lines, and the run log line, which carries the slug.
+
+- Python standard library only, one script and one HTML file; updates by server-sent events.
+- Read-only. It binds to localhost, checks the Host header, and serves no file by path.
+- It exits after ten idle minutes once no run is active, or on `watch stop`. `watch: off` in the config turns it off.
+- Quick mode is shown too, with its own rail, because a run folder with a ledger costs one command.
+
 ## 9. Measurement
 
 Stadion measures two things, and neither blocks the build order in section 11.

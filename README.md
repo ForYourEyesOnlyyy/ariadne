@@ -21,6 +21,7 @@ A repository keeps a small record in `docs/areas`: an index of code areas, and p
 - **The pipeline reads it first.** Before planning, the agent reads the matching areas and says what bears on the request. On a conflict it stops and waits for agreement to that entry by id.
 - **A hook stands behind that.** If an agent is about to edit code in an area whose record it has not read, the tool holds that one edit and shows the entries. It is silent otherwise, and it works with no skill loaded.
 - **A linter keeps the format.** It runs after an agent edits the record, at commit, and in CI.
+- **You can watch a run.** Each run opens a small local page that shows, in plain words, which stage the change is at, what is happening right now and what is being built, updating live.
 - **The record is plain markdown.** There are no commands to run. Reading is opening a file; writing is an edit reviewed with the code.
 
 ## Install

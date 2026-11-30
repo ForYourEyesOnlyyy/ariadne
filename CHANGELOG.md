@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Live progress page
+- `scripts/watch` serves a local page that follows a run as it happens, in plain language: the stage it is at, one sentence on what is happening now, each part being built with its status, and a collapsed history. Standard library only, bound to 127.0.0.1, it exits on its own once runs go idle.
+- Both modes open a run folder with `watch start` and mark steps with `watch step`. Quick mode now keeps a ledger.
+- A plugin hook on the Agent tool logs each role dispatch and reply to `events.jsonl` in the run folder.
+- The run log line carries the run's slug.
+
 ## 0.1.2 (unreleased)
 
 Fixes from a rerun of the onboarding trial on 0.1.1.
