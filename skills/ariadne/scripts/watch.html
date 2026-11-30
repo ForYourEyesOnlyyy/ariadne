@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Ariadne · Progress</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect width='1024' height='1024' rx='230' fill='%23ffffff'/%3E%3Cg transform='translate(512 512) scale(0.86) translate(-517 -360)'%3E%3Cg fill='none' stroke='%231c1c1e' stroke-width='50' stroke-linejoin='round'%3E%3Cpath d='M140 305 V235 Q140 90 285 90 H465 Q610 90 610 235 V315'/%3E%3Cpath d='M300 370 H120 Q50 370 50 455 Q50 545 140 545 H175'/%3E%3Cpath d='M235 305 V275 Q235 205 305 205 H440 Q510 205 510 262 Q510 320 450 320 H390 Q325 320 325 385 V405 Q325 470 390 470 H545 Q610 470 610 535 V590 Q610 680 520 680 H205' stroke-linecap='round'/%3E%3Cpath d='M230 440 V500 Q230 570 300 570 H490' stroke-linecap='round'/%3E%3C/g%3E%3Cpath fill='%23ff6b4a' d='M420 360 L860 352 V408 L420 400 A20 20 0 0 1 420 360 Z'/%3E%3Cpath fill='%23ff6b4a' stroke='%23ff6b4a' stroke-width='24' stroke-linejoin='round' d='M880 298 L985 380 L880 462 Z'/%3E%3Cg fill='none' stroke-width='38' stroke-linejoin='round'%3E%3Cpath stroke='%237c5cff' d='M715 65 V315 M715 440 V540 L815 640'/%3E%3Cpath stroke='%237c5cff' d='M715 218 L790 205'/%3E%3Cpath stroke='%23ff6b4a' d='M790 205 L835 197'/%3E%3Ccircle cx='715' cy='20' r='45' stroke='%237c5cff'/%3E%3Ccircle cx='890' cy='172' r='45' stroke='%23ff6b4a'/%3E%3Ccircle cx='860' cy='685' r='45' stroke='%237c5cff'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
 <style>
 /* System colours and grouped surfaces, light and dark. */
 :root {
@@ -35,7 +36,7 @@ header::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; h
   background: linear-gradient(to bottom, rgba(0,0,0,.06), transparent); transition: opacity .2s ease; }
 header.scrolled::after { opacity: 1; }
 .brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; font-size: .9375rem; letter-spacing: -.012em; }
-.brand svg { width: 1.375rem; height: 1.375rem; color: var(--blue); }
+.brand svg { width: 1.75rem; height: 1.4rem; color: var(--label); }
 .crumb { color: var(--label-2); font-weight: 500; }
 .repo { color: var(--label-2); font-family: var(--mono); font-size: .8125rem; padding: .125rem .5rem; border-radius: .375rem; background: var(--fill); }
 .live { margin-left: auto; display: inline-flex; align-items: center; gap: .4rem; font-size: .75rem; font-weight: 600; color: var(--label-2);
@@ -156,7 +157,7 @@ details.more[open] summary::after { transform: rotate(90deg); }
 .feed .tm { white-space: nowrap; color: var(--label-3); font-variant-numeric: tabular-nums; font-size: .75rem; padding-top: .0625rem; }
 
 .blank { text-align: center; padding: 6rem 1.25rem; color: var(--label-2); }
-.blank svg { width: 3rem; height: 3rem; color: var(--label-3); margin-bottom: 1rem; }
+.blank svg { width: 4.5rem; height: 3.6rem; color: var(--label); margin-bottom: 1rem; }
 .blank h1 { font-size: 1.375rem; margin: 0 0 .375rem; color: var(--label); }
 
 /* Motion: a changed element materialises from where it is; nothing loops slowly. */
@@ -185,7 +186,7 @@ details.more[open] summary::after { transform: rotate(90deg); }
 <body>
 <header id="bar">
   <div class="brand">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20c4 0 4-6 8-6s4 6 8 6"/><path d="M4 12c4 0 4-6 8-6s4 6 8 6" opacity=".55"/><circle cx="20" cy="20" r="1.6" fill="currentColor"/></svg>
+    <svg class="mark" viewBox="20 -40 995 800" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="50" stroke-linejoin="round"><path d="M140 305 V235 Q140 90 285 90 H465 Q610 90 610 235 V315"/><path d="M300 370 H120 Q50 370 50 455 Q50 545 140 545 H175"/><path d="M235 305 V275 Q235 205 305 205 H440 Q510 205 510 262 Q510 320 450 320 H390 Q325 320 325 385 V405 Q325 470 390 470 H545 Q610 470 610 535 V590 Q610 680 520 680 H205" stroke-linecap="round"/><path d="M230 440 V500 Q230 570 300 570 H490" stroke-linecap="round"/></g><path fill="#ff6b4a" d="M420 360 L860 352 V408 L420 400 A20 20 0 0 1 420 360 Z"/><path fill="#ff6b4a" stroke="#ff6b4a" stroke-width="24" stroke-linejoin="round" d="M880 298 L985 380 L880 462 Z"/><g fill="none" stroke-width="38" stroke-linejoin="round"><path stroke="#7c5cff" d="M715 65 V315 M715 440 V540 L815 640"/><path stroke="#7c5cff" d="M715 218 L790 205"/><path stroke="#ff6b4a" d="M790 205 L835 197"/><circle cx="715" cy="20" r="45" stroke="#7c5cff"/><circle cx="890" cy="172" r="45" stroke="#ff6b4a"/><circle cx="860" cy="685" r="45" stroke="#7c5cff"/></g></svg>
     Ariadne <span class="crumb">Progress</span>
   </div>
   <span class="repo" id="repo" hidden></span>
@@ -251,7 +252,7 @@ details.more[open] summary::after { transform: rotate(90deg); }
     var runs = data.runs;
     if (!runs.length) {
       shell.className = "shell";
-      shell.innerHTML = '<div class="blank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 20c4 0 4-6 8-6s4 6 8 6"/><path d="M4 12c4 0 4-6 8-6s4 6 8 6"/></svg>' +
+      shell.innerHTML = '<div class="blank"><svg class="mark" viewBox="20 -40 995 800" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="50" stroke-linejoin="round"><path d="M140 305 V235 Q140 90 285 90 H465 Q610 90 610 235 V315"/><path d="M300 370 H120 Q50 370 50 455 Q50 545 140 545 H175"/><path d="M235 305 V275 Q235 205 305 205 H440 Q510 205 510 262 Q510 320 450 320 H390 Q325 320 325 385 V405 Q325 470 390 470 H545 Q610 470 610 535 V590 Q610 680 520 680 H205" stroke-linecap="round"/><path d="M230 440 V500 Q230 570 300 570 H490" stroke-linecap="round"/></g><path fill="#ff6b4a" d="M420 360 L860 352 V408 L420 400 A20 20 0 0 1 420 360 Z"/><path fill="#ff6b4a" stroke="#ff6b4a" stroke-width="24" stroke-linejoin="round" d="M880 298 L985 380 L880 462 Z"/><g fill="none" stroke-width="38" stroke-linejoin="round"><path stroke="#7c5cff" d="M715 65 V315 M715 440 V540 L815 640"/><path stroke="#7c5cff" d="M715 218 L790 205"/><path stroke="#ff6b4a" d="M790 205 L835 197"/><circle cx="715" cy="20" r="45" stroke="#7c5cff"/><circle cx="890" cy="172" r="45" stroke="#ff6b4a"/><circle cx="860" cy="685" r="45" stroke="#7c5cff"/></g></svg>' +
         "<h1>Nothing running yet</h1><div>Ask Claude to change some code and it shows up here.</div></div>";
       return;
     }
