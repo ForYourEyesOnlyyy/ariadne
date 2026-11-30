@@ -127,10 +127,12 @@ Write entries as the record's `README.md` says, including its three ways of chan
 | Scout | `ariadne-scout` | Read-only map of unfamiliar code, when the note needs one | cheap |
 | Executor | `ariadne-executor` | Builds one task, or fixes a wave's findings | mid |
 | Checker | `ariadne-checker` | Audits the note before approval | mid |
-| Verifier | `ariadne-verifier` | Works backward from acceptance to evidence | most capable |
-| Reviewer | `ariadne-reviewer` | Quality of risky tasks, design of interface changes, the final review | most capable |
+| Verifier | `ariadne-verifier` | Works backward from acceptance to evidence | the session's model |
+| Reviewer | `ariadne-reviewer` | Quality of risky tasks, design of interface changes, the final review | the session's model |
 
-Every dispatch is paths and nothing else: the first line is the absolute path of the role's prompt in `SKILL/prompts/`, then the inputs that prompt lists. Never paste file contents or your own account of the change. If the named agents are not installed, use a general-purpose agent with the same message.
+Every dispatch is paths and nothing else: the first line is the absolute path of the role's prompt in `SKILL/prompts/`, then the inputs that prompt lists. Never paste file contents or your own account of the change.
+
+Each agent file sets its own model, so you pass none. Two exceptions. If `.ariadne/config.yaml` has a `models:` block, a line such as `verifier: opus` under it is the model to pass when dispatching that role. And if the named agents are not installed, use a general-purpose agent with the same message, passing the tier's model yourself: the cheapest for the scout, the mid tier for executor and checker, none for verifier and reviewer.
 
 Executors reply with a status word (`DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`), at most 15 lines, and the path of their report. Checker, verifier and reviewer write no files; their reply starts `BLOCKER <n>, WARNING <n>, INFO <n>` followed by one line per finding. BLOCKER and WARNING reopen work. INFO goes to the ledger.
 

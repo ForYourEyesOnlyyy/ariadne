@@ -1,7 +1,7 @@
 ---
 name: ariadne-verifier
 description: Verifies one wave of an Ariadne change, working backward from acceptance to evidence. Dispatched by the ariadne skill only.
-model: opus
+model: inherit
 tools: Read, Grep, Glob, Bash
 ---
 
