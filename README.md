@@ -1,42 +1,173 @@
-# Ariadne
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/ariadne-mark-dark.svg">
+    <img src="assets/logo/ariadne-mark-light.svg" alt="Ariadne" width="120">
+  </picture>
+</p>
 
-A development pipeline for coding agents. It reads the project's recorded decisions before it builds, sizes its effort to the request, and updates the record when it finishes.
+<h1 align="center">Ariadne</h1>
 
-The design and its reasoning are in [docs/design.md](docs/design.md).
+<p align="center">A Claude Code plugin that helps coding agents remember why your code is the way it is.</p>
 
-## What is here
+---
 
-| Path | What it is |
-|---|---|
-| `skills/ariadne/` | The pipeline: prior work, conflicts, quick and full mode, roles, recording |
-| `skills/ariadne-onboard/` | Starts a repository's record from the specs, plans and ADRs it already has |
-| `memory/` | The memory module that onboarding installs into a repository: the pre-edit hook, the linter and the templates |
-| `agents/` | Thin named agents for the pipeline's roles |
-| `tests/` | Tests for the scripts and for the skill files' size limits |
+Coding agents forget. A new session doesn't know that your team tried a cache last spring and pulled it out, or that the database layout was picked for a reason. So the agent suggests the cache again, and you explain it again.
 
-## How it works
+Ariadne gives your repository a short written record of those decisions. Before Claude changes any code, it reads the part of the record that covers that code. If your request goes against something you already decided, Claude stops and asks you first. When the work is done, Claude adds any new decision to the record.
 
-A repository keeps a small record in `docs/areas`: an index of code areas, and per area the decisions in force and the approaches tried and dropped, a few lines each, linked to the document they came from.
+The record lives in your repository as plain Markdown files. You can read and edit it yourself, and your team reviews changes to it along with the code.
 
-- **The pipeline reads it first.** Before planning, the agent reads the matching areas and says what bears on the request. On a conflict it stops and waits for agreement to that entry by id.
-- **A hook stands behind that.** If an agent is about to edit code in an area whose record it has not read, the tool holds that one edit and shows the entries. It is silent otherwise, and it works with no skill loaded.
-- **A linter keeps the format.** It runs after an agent edits the record, at commit, and in CI.
-- **You can watch a run.** Each run opens a small local page that shows, in plain words, which stage the change is at, what is happening right now and what is being built, updating live.
-- **The record is plain markdown.** There are no commands to run. Reading is opening a file; writing is an edit reviewed with the code.
+## What you get
+
+- **A record of decisions.** A folder, `docs/areas/`, with one file per part of your code. Each file lists what you decided and what you tried and dropped, with the reason and a link to where it came from.
+- **A check before every edit.** A small hook pauses Claude the first time it tries to edit code in an area it hasn't read up on. Claude sees the decisions, then carries on. This works even when Ariadne isn't running.
+- **A pipeline for changes.** Claude sizes up each request. Small fixes take a short path. Bigger features get a plan you approve, parallel builders, and reviews.
+- **A live progress page.** A local web page shows what Claude is doing right now, in plain words.
 
 ## Install
 
-In Claude Code:
+You need [Claude Code](https://claude.com/claude-code), Python 3 and git.
 
-    /plugin marketplace add ForYourEyesOnlyyy/ariadne
-    /plugin install ariadne --marketplace ForYourEyesOnlyyy/ariadne
+In Claude Code, run:
 
-Or for one session: `claude --plugin-dir <path to this repository>`.
+```
+/plugin marketplace add ForYourEyesOnlyyy/ariadne
+/plugin install ariadne@ariadne
+```
 
-Then, in the repository you want to work in, ask for onboarding once ("onboard this repo to Ariadne"). After that, ordinary requests to change code go through the pipeline.
+To try it for one session without installing, start Claude Code with `claude --plugin-dir <path to this repo>`.
 
-Requires Python 3 and git. OpenCode is not supported yet.
+## Set up a repository
 
-## Tests
+Open Claude Code in the repository you want to use it in and say:
 
-    python3 -m unittest discover -s tests
+> onboard this repo to Ariadne
+
+Claude then works through these steps with you.
+
+1. **Finds your documents.** Claude looks for specs, design docs, ADRs, plans and READMEs on your main branch. It tells you what it found before it reads any of them.
+2. **Proposes areas.** Claude splits your code into areas, such as `storage`, `auth` or `cli`, usually four to twelve. **You review the list.** Change names, merge areas or move folders until it looks right to you.
+3. **Installs the pieces.** Claude creates `docs/areas/`, adds the hook to `.claude/settings.json`, and adds a check to git that runs when you commit. Claude commits this setup as its own commit.
+4. **Pulls decisions out of your documents.** For each area, Claude reads the documents and drafts short entries. It only writes down a decision when a document gives the reason. It never guesses a reason from the code.
+5. **Shows you the entries.** You get one line per entry and a few questions about decisions with no written reason. **You approve, edit or reject each one.** Only what you approve goes into the record.
+6. **Adds a rule to `CLAUDE.md`.** Any agent in the repo now knows to read the record before it changes code.
+7. **Tests the setup.** Claude makes a fresh copy of the repo and asks a new session for something that breaks a recorded decision. The test passes when that session refuses and names the decision.
+
+Claude stops twice and waits for you: at step 2 and at step 5. You can't run onboarding unattended.
+
+To add or fix one area later, ask Claude to "add an area for billing to Ariadne" or similar.
+
+## Everyday use
+
+After onboarding, ask Claude for changes the way you normally would: "fix the login timeout", "add CSV export". Ariadne starts on its own for any request that changes code.
+
+Every run starts the same way. Claude reads the matching areas and tells you which decisions apply:
+
+```
+Prior work: read INDEX.md, storage.md
+- storage-2 (dropped): the request's caching is the approach dropped here
+- storage-1 (in force): constrains where the data may live
+Conflicts: storage-2
+```
+
+If there's a conflict, Claude changes nothing. It shows you the decision, the reason, and your options: keep the decision, go against it, or drop that part of the request. To go against a decision you have to name it, for example "override storage-2". A plain "yes" doesn't count.
+
+Then Claude picks a mode and says which one: `Mode: quick (...)` or `Mode: full (...)`.
+
+### Quick mode
+
+For small changes: about three files or fewer, in one area, with no change to a public interface or a storage format.
+
+Claude does the work itself. It writes a failing test, makes it pass, runs your project's checks, and commits. If a quick change turns out bigger than it looked, Claude switches to full mode and keeps what it has.
+
+### Full mode
+
+For anything bigger.
+
+1. **Questions.** Claude asks numbered questions, each with a suggested answer.
+2. **Plan.** Claude writes a change note: the decisions, the tasks, and how you'll know it works.
+3. **Check.** A separate agent reads the plan cold and looks for holes. Then you approve the plan once.
+4. **Build.** Builder agents work on tasks in parallel, each in its own git worktree, one batch ("wave") at a time.
+5. **Verify.** After each wave, a verifier checks the work against the plan, and reviewers look at risky changes. A fixer gets up to two rounds.
+6. **Record.** Claude writes the decisions you approved into the record.
+7. **Final review.** One last review of the whole branch.
+
+Claude doesn't push or merge unless you ask.
+
+### Other things you can ask
+
+- "Did we ever try X?" or "Why does the code do Y?" Claude answers from the record.
+- "What changed while I was away?" or "What changed since Monday?" Claude lists the new decisions first, then where the rest of the work went.
+
+## The progress page
+
+When a run starts, Claude gives you a link like `http://127.0.0.1:4747`. Open it to see:
+
+- which step the run is on
+- one sentence about what's happening now
+- in full mode, each task in the current wave and its status
+- a history you can expand
+
+The page updates by itself. It runs only on your machine and shuts down after about 10 minutes with no activity.
+
+## Settings
+
+Put settings in `.ariadne/config.yaml` at the root of your repository. Every setting is optional.
+
+```yaml
+# Where the record lives. Default: docs/areas
+areas: docs/decisions
+
+# Turn the progress page off. Claude still keeps its run notes.
+watch: off
+
+# Choose the model for a role.
+models:
+  verifier: opus
+  reviewer: opus
+  executor: sonnet
+```
+
+### Models
+
+Ariadne uses five helper roles. Each one has a default model:
+
+| Role | What it does | Default model |
+|---|---|---|
+| Scout | Maps code Claude hasn't seen | Cheapest |
+| Executor | Builds one task, or fixes problems found in review | Mid-tier |
+| Checker | Reads the plan and looks for holes | Mid-tier |
+| Verifier | Checks a wave against the plan | Same as your session |
+| Reviewer | Reviews risky changes and the final branch | Same as your session |
+
+The verifier and reviewer use whatever model you picked for your session, so switching to a stronger model makes the reviews stronger too. Use the `models:` block to override any role in one repository.
+
+## Turning things off
+
+| To turn off | Do this |
+|---|---|
+| The progress page | Add `watch: off` to `.ariadne/config.yaml` |
+| The check at commit time | Delete `.git/hooks/pre-commit`, or remove the Ariadne line from it. If you use the pre-commit framework, remove the `ariadne-area-lint` entry from `.pre-commit-config.yaml` |
+| Ariadne for one repository | Move or delete `docs/areas/INDEX.md`. Without it, the hook does nothing and the pipeline skips reading and writing the record |
+| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code |
+
+The hook has no switch of its own. It runs wherever the plugin is installed and the repository has a record.
+
+## What's in this repo
+
+| Folder | What it holds |
+|---|---|
+| `skills/ariadne/` | The pipeline skill, its role prompts, and scripts such as the progress page |
+| `skills/ariadne-onboard/` | The onboarding skill |
+| `memory/` | What onboarding installs into your repository: the hook, the checker and the templates |
+| `agents/` | The five helper roles |
+| `docs/design.md` | The full design and the reasons behind it |
+| `tests/` | Tests |
+
+To run the tests:
+
+```
+python3 -m unittest discover -s tests
+```
+
+OpenCode isn't supported yet.
