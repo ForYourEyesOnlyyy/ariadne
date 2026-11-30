@@ -212,14 +212,23 @@ class LintCase(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("storage.md: 3", p.stdout)
         self.assertIn("cli.md: 2", p.stdout)
-        self.assertIn("Files in more than one area: 1", p.stdout)
+        self.assertIn("Files in more than one area (allowed): 1", p.stdout)
         self.assertIn("cli.md + storage.md: 1, e.g. src/models.py", p.stdout)
-        self.assertIn("src/: 1", p.stdout)
+        self.assertIn("src/other/: 1", p.stdout)
         draft = os.path.join(self.root, "draft.md")
         with open(draft, "w") as f:
             f.write("| [all](all.md) | x | src/** |\n")
         p = subprocess.run([sys.executable, LINT, "--root", self.root, "--coverage", "--index", draft], capture_output=True, text=True)
         self.assertIn("all.md: 5", p.stdout)
+
+    def test_a_row_with_too_many_globs(self):
+        many = ", ".join("src/cli.py" for _ in range(16))
+        self.edit("docs/areas/INDEX.md", "| src/cli.py |", "| " + many + " |")
+        self.assertFails("docs/areas/INDEX.md:6", "16 globs", "limit is 15")
+
+    def test_file_must_end_with_one_newline(self):
+        self.write("docs/areas/cli.md", CLI + "\n")
+        self.assertFails("docs/areas/cli.md", "exactly one newline")
 
     def test_all_problems_reported_at_once(self):
         self.edit("docs/areas/cli.md", "Source: PR 7\n", "")

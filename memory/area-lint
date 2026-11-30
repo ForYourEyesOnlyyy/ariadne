@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import areas  # noqa: E402
 
 MAX_LINES = 8
+MAX_GLOBS = 15
 IGNORED = ("INDEX.md", "README.md")
 
 
@@ -69,6 +70,11 @@ def lint(root):
             say("INDEX.md", row.line, "Terms is empty. Fix: list the words a request about this area would use.")
         if not row.globs:
             say("INDEX.md", row.line, "Paths is empty. Fix: list the path globs this area covers.")
+        if len(row.globs) + len(row.excludes) > MAX_GLOBS:
+            say("INDEX.md", row.line,
+                f"{len(row.globs) + len(row.excludes)} globs, the limit is {MAX_GLOBS}. Fix: use folder globs "
+                "and name fragments (src/**/*Run*); overlap with a broader area is allowed, so do not "
+                "carve areas apart with ! lists; leave tests out.")
         for glob in row.globs:
             pattern = areas.glob_regex(glob)
             if not any(pattern.match(f) for f in files):
@@ -82,6 +88,11 @@ def lint(root):
             say(name, 1, "no row in INDEX.md. Fix: add a row with its terms and paths.")
 
     parsed = {name: areas.parse_area(os.path.join(root, folder, name)) for name in on_disk}
+    for name in on_disk:
+        with open(os.path.join(root, folder, name)) as f:
+            text = f.read()
+        if text and (not text.endswith("\n") or text.endswith("\n\n")):
+            say(name, text.count("\n") + 1, "the file must end with exactly one newline. Fix: trim the end.")
     by_id = {}
     for name, area in parsed.items():
         for entry in area.entries:
@@ -158,12 +169,13 @@ def coverage(root, index=None):
         if len(owners) > 1:
             shared.setdefault(" + ".join(sorted(set(owners))), []).append(f)
         if not owners:
-            top = f.split("/")[0] + ("/" if "/" in f else "")
+            parts = f.split("/")
+            top = "/".join(parts[:2]) + "/" if len(parts) > 2 else (parts[0] + "/" if len(parts) > 1 else f)
             uncovered[top] = uncovered.get(top, 0) + 1
     print("Files per area:")
     for row in rows:
         print(f"  {row.file}: {per_area.get(row.file, 0)}")
-    print(f"Files in more than one area: {sum(len(v) for v in shared.values())}")
+    print(f"Files in more than one area (allowed): {sum(len(v) for v in shared.values())}")
     for pair, members in sorted(shared.items()):
         print(f"  {pair}: {len(members)}, e.g. {members[0]}")
     print(f"Files in no area: {sum(uncovered.values())} of {len(files)}")

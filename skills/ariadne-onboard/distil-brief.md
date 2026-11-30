@@ -6,14 +6,14 @@ You are distilling one area's documents into proposed entries for a record of de
 
 After the path of this brief you were given:
 
+- `repo:` the root of the checkout to read. It is the merged baseline. Read everything from there, by absolute path, wherever you were started.
 - `area:` the area file, and `globs:` the paths it covers
-- `baseline:` the branch that holds merged work
 - `sources:` the documents to distil
 - `proposal:` the file to write
 
 Read `README.md` next to the area file first. It defines the entry format and the gate.
 
-Everything is judged against the baseline. Read code with `git show <baseline>:<path>` or check that the working tree is on the baseline. If a source document does not exist on the baseline (`git cat-file -e <baseline>:<path>` fails), it is pending: list it under Left out and take nothing from it.
+A source that is not in `repo:` is pending: list it under Left out and take nothing from it.
 
 ## Reading
 
@@ -30,7 +30,7 @@ Propose an entry only if all three hold: the decision is hard to reverse, it wou
 
 ## In force, dropped or unverified
 
-- The code on the baseline does it, and a source says why: **In force**.
+- The code in `repo:` does it, and a source says why: **In force**.
 - A choice **not** to do something that was never built is In force, written as what holds, with the unbuilt alternative under `Rejected:`. Example: "No holdout split" is in force, with "a holdout split" rejected.
 - **Tried and dropped** is only for something that was built or seriously attempted and then removed, where a source says why. A later document reversing an earlier one is the usual evidence.
 - The code no longer does it and no source says why: **Unverified**. Do not write a reason of your own.
@@ -47,7 +47,7 @@ Follow the README's format exactly, eight lines at most.
 - `Why:` and `Dropped because:` come from the source, in its sense, shortened.
 - `Rejected:` lists only alternatives a source names.
 - `Retry only if:` is written only when a source states the condition. Otherwise leave the line out.
-- `Source:` is a markdown link to the document, relative to the area file.
+- `Source:` points at where the reason is written: a markdown link to the document, relative to the area file, or `commit <short hash>` when the reason is in a commit body. Give both when a document describes the decision and a commit holds the reason.
 
 ## The proposal file
 
@@ -60,7 +60,7 @@ Follow the README's format exactly, eight lines at most.
     <entries>
 
     ## Evidence
-    - <id>: <file:line on the baseline where the code does this, or the later document or commit that dropped it>
+    - <id>: <file:line where the code does this, or the later document or commit hash that dropped it>
 
     ## Unverified
     - <what the source says> (<source>). Open question: <what is missing>
@@ -72,4 +72,4 @@ Evidence goes only in its own section, never inside an entry.
 
 ## Reply
 
-At most ten lines: the path of the proposal file; how many entries are in force, dropped, unverified and left out, counted with `grep -c`; which source documents you read whole and which in part. Add one line for any document you could not read or that belongs to another area.
+At most ten lines: the path of the proposal file; how many entries are in force and how many dropped; which source documents you read whole and which in part. Add one line for any document you could not read or that belongs to another area.
