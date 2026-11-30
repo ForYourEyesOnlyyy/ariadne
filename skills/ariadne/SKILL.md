@@ -154,7 +154,7 @@ Before any dispatch, read the ledger and `git log`. After a context compaction, 
 
 At the end of every run append one line to `.ariadne/runs.jsonl`:
 
-    {"date":"2026-11-28","mode":"full","tasks":5,"waves":2,"dispatches":{"executor":6,"checker":1,"verifier":2,"reviewer":1},"fix_rounds":1,"findings":{"blocker":0,"warning":2,"info":3},"minutes":41,"slug":"rate-limit","skill":"0.1.2"}
+    {"date":"2026-11-28","mode":"full","tasks":5,"waves":2,"dispatches":{"executor":6,"checker":1,"verifier":2,"reviewer":1},"fix_rounds":1,"findings":{"blocker":0,"warning":2,"info":3},"minutes":41,"slug":"rate-limit","skill":"1.0.0"}
 
 `slug` is the run's slug. Quick mode writes `"mode":"quick"` with zero tasks, waves and dispatches.
 

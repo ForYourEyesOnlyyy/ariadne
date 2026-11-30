@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-11-30)
+
+First official release.
 
 Model tiers
 - Verifier and reviewer run on the session's own model instead of a named one, so the top tier follows whatever the user chose. Scout stays on the cheapest model, executor and checker on the mid tier.
@@ -12,7 +14,7 @@ Live progress page
 - A plugin hook on the Agent tool logs each role dispatch and reply to `events.jsonl` in the run folder.
 - The run log line carries the run's slug.
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-11-30, not tagged)
 
 Fixes from a rerun of the onboarding trial on 0.1.1.
 
@@ -28,7 +30,7 @@ Onboarding
 - Open questions repeated across areas are merged before the second stop.
 - The cold-start check runs in a clean checkout of the commit, and its request is checked against the code first.
 
-## 0.1.1 (2026-11-29)
+## 0.1.1 (2026-11-29, not tagged)
 
 Fixes from a trial of onboarding run three times on one real repository.
 
