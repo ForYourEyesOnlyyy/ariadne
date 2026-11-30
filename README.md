@@ -108,6 +108,13 @@ When a run starts, Claude gives you a link like `http://127.0.0.1:4747`. Open it
 - in full mode, each task in the current wave and its status
 - a history you can expand
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/progress-page-dark.png">
+    <img src="assets/screenshots/progress-page.png" alt="The progress page during a full-mode run, building the first wave" width="800">
+  </picture>
+</p>
+
 The page updates by itself. It runs only on your machine and shuts down after about 10 minutes with no activity.
 
 ## Settings
