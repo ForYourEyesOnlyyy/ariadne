@@ -8,7 +8,23 @@ Live progress page
 - A plugin hook on the Agent tool logs each role dispatch and reply to `events.jsonl` in the run folder.
 - The run log line carries the run's slug.
 
-## 0.1.1 (unreleased)
+## 0.1.2 (unreleased)
+
+Fixes from a rerun of the onboarding trial on 0.1.1.
+
+Area map
+- 0.1.1 asked for every file in exactly one area, which produced an index of 17 KB and 413 globs on a frontend laid out by kind of file. Overlap between a broad area and a specific one is now allowed, name fragments gather a responsibility across layer folders, tests and docs stay unmapped, and `!` is only for generated files.
+- `area-lint` rejects an area with more than 15 globs and a record file that does not end with exactly one newline. `--coverage` groups unmapped files two folders deep.
+- Areas are named after the folder or package that holds most of them, so names repeat between runs.
+
+Onboarding
+- Runs in a checkout of the merged baseline, so unmerged documents and code are simply absent. Baseline candidates are judged by remote refs, and candidates at one commit count as one.
+- Every dispatch carries the repository root, and all paths are absolute.
+- `Source:` may cite a commit where the reason is in a commit body.
+- Open questions repeated across areas are merged before the second stop.
+- The cold-start check runs in a clean checkout of the commit, and its request is checked against the code first.
+
+## 0.1.1 (2026-11-29)
 
 Fixes from a trial of onboarding run three times on one real repository.
 
