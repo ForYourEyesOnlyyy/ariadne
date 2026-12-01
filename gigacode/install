@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Install Ariadne into GigaCode CLI from this checkout. Safe to repeat.
+
+Usage: install [--project <repo>] [--config-dir DIR] [--cheap MODEL] [--mid MODEL] [--top MODEL]
+       install --uninstall [--project <repo>] [--config-dir DIR]
+
+By default it installs for the current user, into ~/.gigacode. With --project it installs
+into <repo>/.gigacode instead, for that repository only.
+
+It writes three things there, all pointing back at this checkout, so a `git pull` here
+updates Ariadne everywhere it is installed:
+  skills/ariadne, skills/ariadne-onboard   links to the two skills
+  agents/ariadne-<role>.md                 the five roles, in GigaCode's agent format
+  settings.json                            hooks that run gigacode/hook (other settings kept)
+
+MODEL is a model id GigaCode accepts in an agent file, or `fast` for the configured fast
+model. By default the scout uses `fast` and the other roles the session's model.
+"""
+
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CHECKOUT = os.path.dirname(HERE)
+HOOK = os.path.join(HERE, "hook")
+SKILLS = ("ariadne", "ariadne-onboard")
+ROLES = ("scout", "executor", "checker", "verifier", "reviewer")
+# Claude Code's model names in agents/*.md, by tier.
+TIERS = {"haiku": "cheap", "sonnet": "mid", "inherit": "top"}
+DEFAULT_MODELS = {"cheap": "fast"}
+# Claude Code's tool names in agents/*.md, as GigaCode's tools.
+TOOLS = {
+    "Read": ["read_file", "read_many_files", "list_directory"],
+    "Grep": ["grep_search"],
+    "Glob": ["glob"],
+    "Bash": ["run_shell_command"],
+}
+EDITS = "^(write_file|edit|replace|notebook_edit)$"
+FILES = "^(read_file|write_file|edit|replace|notebook_edit)$"
+AGENTS = "^(agent|task)$"
+
+
+def config_dir(argv):
+    if "--config-dir" in argv:
+        return os.path.abspath(argv[argv.index("--config-dir") + 1])
+    if "--project" in argv:
+        return os.path.join(os.path.abspath(argv[argv.index("--project") + 1]), ".gigacode")
+    return os.path.join(os.path.expanduser("~"), ".gigacode")
+
+
+def option(argv, name):
+    flag = "--" + name
+    return argv[argv.index(flag) + 1] if flag in argv else None
+
+
+def parse_agent(path):
+    """The frontmatter fields and body of a Claude Code agent file."""
+    with open(path) as f:
+        text = f.read()
+    m = re.match(r"---\n(.*?)\n---\n(.*)", text, re.S)
+    if not m:
+        raise ValueError("{} has no frontmatter".format(path))
+    fields = {}
+    for line in m.group(1).splitlines():
+        key, _, value = line.partition(":")
+        fields[key.strip()] = value.strip()
+    return fields, m.group(2).lstrip("\n")
+
+
+def gigacode_agent(path, models):
+    """A Claude Code agent file rewritten in GigaCode's agent format."""
+    fields, body = parse_agent(path)
+    lines = ["---", "name: {}".format(fields["name"]), "description: {}".format(fields["description"])]
+    model = models.get(TIERS.get(fields.get("model", "inherit"), "top"))
+    lines.append("model: {}".format(model or "inherit"))
+    tools = fields.get("tools")
+    if tools is not None:
+        lines.append("tools:")
+        for name in (t.strip() for t in tools.split(",")):
+            for tool in TOOLS.get(name, []):
+                lines.append("  - {}".format(tool))
+    lines.append("---")
+    return "\n".join(lines) + "\n\n" + body
+
+
+def hook_groups():
+    def group(matcher, kind):
+        command = 'python3 "{}" {}'.format(HOOK, kind)
+        return {"matcher": matcher, "hooks": [{"type": "command", "command": command}]}
+    return {
+        "PreToolUse": [group(EDITS, "area"), group(AGENTS, "progress")],
+        "PostToolUse": [group(FILES, "area"), group(AGENTS, "progress")],
+        "SessionStart": [group("compact", "area")],
+    }
+
+
+def ours(group):
+    return HOOK in json.dumps(group)
+
+
+def read_settings(path):
+    """The settings as a dict, {} when there are none, or None when they are not plain JSON."""
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        text = f.read()
+    if not text.strip():
+        return {}
+    try:
+        settings = json.loads(text)
+    except ValueError:
+        return None
+    return settings if isinstance(settings, dict) else None
+
+
+def write_settings(path, settings):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(settings, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def without_ours(hooks):
+    """The hooks block with every group this checkout registered removed."""
+    out = {}
+    for event, groups in hooks.items():
+        kept = [g for g in groups if not ours(g)] if isinstance(groups, list) else groups
+        if kept:
+            out[event] = kept
+    return out
+
+
+def link(target, source):
+    """Point `target` at `source`. Returns a note when something else is already there."""
+    if os.path.islink(target):
+        if os.path.realpath(target) == os.path.realpath(source):
+            return None
+        os.remove(target)
+    elif os.path.exists(target):
+        return "NOTE: {} already exists and is not a link; left it alone.".format(target)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    os.symlink(source, target, target_is_directory=True)
+    return None
+
+
+def install(target, models):
+    notes = []
+    for name in SKILLS:
+        note = link(os.path.join(target, "skills", name), os.path.join(CHECKOUT, "skills", name))
+        if note:
+            notes.append(note)
+
+    agents = os.path.join(target, "agents")
+    os.makedirs(agents, exist_ok=True)
+    for role in ROLES:
+        name = "ariadne-{}.md".format(role)
+        with open(os.path.join(agents, name), "w") as f:
+            f.write(gigacode_agent(os.path.join(CHECKOUT, "agents", name), models))
+
+    path = os.path.join(target, "settings.json")
+    settings = read_settings(path)
+    if settings is None:
+        notes.append("ACTION: {} is not plain JSON, so it was left alone. Add this to it by hand:\n{}".format(
+            path, json.dumps({"hooks": hook_groups()}, indent=2)))
+    else:
+        hooks = without_ours(settings.get("hooks") or {})
+        for event, groups in hook_groups().items():
+            hooks.setdefault(event, []).extend(groups)
+        settings["hooks"] = hooks
+        write_settings(path, settings)
+        if settings.get("disableAllHooks") is True:
+            notes.append("NOTE: disableAllHooks is true in {}, so GigaCode runs no hooks.".format(path))
+        elif (settings.get("hooksConfig") or {}).get("enabled") is not True:
+            notes.append('NOTE: GigaCode versions that keep hooks off by default run these only with '
+                         '"hooksConfig": {"enabled": true} in ~/.gigacode/settings.json, '
+                         'or when started with --experimental-hooks.')
+
+    print("Installed Ariadne for GigaCode in {}: skills, agents/ariadne-*.md, hooks in settings.json".format(target))
+    for note in notes:
+        print(note)
+    print("Restart GigaCode to load it.")
+    return 0
+
+
+def uninstall(target):
+    for name in SKILLS:
+        path = os.path.join(target, "skills", name)
+        if os.path.islink(path) and os.path.realpath(path) == os.path.realpath(os.path.join(CHECKOUT, "skills", name)):
+            os.remove(path)
+    for role in ROLES:
+        path = os.path.join(target, "agents", "ariadne-{}.md".format(role))
+        if os.path.exists(path):
+            os.remove(path)
+    path = os.path.join(target, "settings.json")
+    settings = read_settings(path)
+    if settings and isinstance(settings.get("hooks"), dict):
+        hooks = without_ours(settings["hooks"])
+        if hooks != settings["hooks"]:
+            if hooks:
+                settings["hooks"] = hooks
+            else:
+                del settings["hooks"]
+            write_settings(path, settings)
+    print("Removed Ariadne from {}.".format(target))
+    return 0
+
+
+def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        return 0
+    target = config_dir(argv)
+    if "--uninstall" in argv:
+        return uninstall(target)
+    models = dict(DEFAULT_MODELS)
+    for tier in ("cheap", "mid", "top"):
+        if option(argv, tier):
+            models[tier] = option(argv, tier)
+    return install(target, models)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
