@@ -7,7 +7,7 @@
 
 <h1 align="center">Ariadne</h1>
 
-<p align="center">A Claude Code plugin that helps coding agents remember why your code is the way it is.</p>
+<p align="center">A plugin for Claude Code and OpenCode that helps coding agents remember why your code is the way it is.</p>
 
 ---
 
@@ -26,7 +26,9 @@ The record lives in your repository as plain Markdown files. You can read and ed
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code), Python 3 and git.
+You need [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai), Python 3 and git.
+
+### Claude Code
 
 In Claude Code, run:
 
@@ -36,6 +38,27 @@ In Claude Code, run:
 ```
 
 To try it for one session without installing, start Claude Code with `claude --plugin-dir <path to this repo>`.
+
+### OpenCode
+
+Clone this repository somewhere it can stay, then run its installer:
+
+```
+git clone https://github.com/ForYourEyesOnlyyy/ariadne ~/ariadne
+python3 ~/ariadne/opencode/install
+```
+
+The installer adds three things to your OpenCode config folder (`~/.config/opencode`): links to the two skills, the five helper agents, and a small plugin that runs Ariadne's hooks. Restart OpenCode to load them. To update Ariadne later, run `git pull` in the clone.
+
+Add `--project <repo>` to install into one repository's `.opencode/` folder instead. Works with OpenCode 2, and with OpenCode 1 from 1.18.29.
+
+To give the cheaper helpers their own models, name them in OpenCode's `provider/model` form:
+
+```
+python3 ~/ariadne/opencode/install --cheap anthropic/claude-haiku-5-5 --mid anthropic/claude-sonnet-5-5
+```
+
+Without these options, every helper uses your session's model.
 
 ## Set up a repository
 
@@ -47,10 +70,10 @@ Claude then works through these steps with you.
 
 1. **Finds your documents.** Claude looks for specs, design docs, ADRs, plans and READMEs on your main branch. It tells you what it found before it reads any of them.
 2. **Proposes areas.** Claude splits your code into areas, such as `storage`, `auth` or `cli`, usually four to twelve. **You review the list.** Change names, merge areas or move folders until it looks right to you.
-3. **Installs the pieces.** Claude creates `docs/areas/`, adds the hook to `.claude/settings.json`, and adds a check to git that runs when you commit. Claude commits this setup as its own commit.
+3. **Installs the pieces.** Claude creates `docs/areas/`, adds the hook to `.claude/settings.json` (and to `.opencode/plugins/` in OpenCode), and adds a check to git that runs when you commit. Claude commits this setup as its own commit.
 4. **Pulls decisions out of your documents.** For each area, Claude reads the documents and drafts short entries. It only writes down a decision when a document gives the reason. It never guesses a reason from the code.
 5. **Shows you the entries.** You get one line per entry and a few questions about decisions with no written reason. **You approve, edit or reject each one.** Only what you approve goes into the record.
-6. **Adds a rule to `CLAUDE.md`.** Any agent in the repo now knows to read the record before it changes code.
+6. **Adds a rule to `CLAUDE.md` or `AGENTS.md`.** Any agent in the repo now knows to read the record before it changes code.
 7. **Tests the setup.** Claude makes a fresh copy of the repo and asks a new session for something that breaks a recorded decision. The test passes when that session refuses and names the decision.
 
 Claude stops twice and waits for you: at step 2 and at step 5. You can't run onboarding unattended.
@@ -147,7 +170,7 @@ Ariadne uses five helper roles. Each one has a default model:
 | Verifier | Checks a wave against the plan | Same as your session |
 | Reviewer | Reviews risky changes and the final branch | Same as your session |
 
-The verifier and reviewer use whatever model you picked for your session, so switching to a stronger model makes the reviews stronger too. Use the `models:` block to override any role in one repository.
+The verifier and reviewer use whatever model you picked for your session, so switching to a stronger model makes the reviews stronger too. Use the `models:` block to override any role in one repository. In OpenCode, write those models as `provider/model`, for example `verifier: anthropic/claude-opus-5-5`.
 
 ## Turning things off
 
@@ -156,7 +179,7 @@ The verifier and reviewer use whatever model you picked for your session, so swi
 | The progress page | Add `watch: off` to `.ariadne/config.yaml` |
 | The check at commit time | Delete `.git/hooks/pre-commit`, or remove the Ariadne line from it. If you use the pre-commit framework, remove the `ariadne-area-lint` entry from `.pre-commit-config.yaml` |
 | Ariadne for one repository | Move or delete `docs/areas/INDEX.md`. Without it, the hook does nothing and the pipeline skips reading and writing the record |
-| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code |
+| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code. In OpenCode, run `python3 ~/ariadne/opencode/install --uninstall` |
 
 The hook has no switch of its own. It runs wherever the plugin is installed and the repository has a record.
 
@@ -167,6 +190,7 @@ The hook has no switch of its own. It runs wherever the plugin is installed and 
 | `skills/ariadne/` | The pipeline skill, its role prompts, and scripts such as the progress page |
 | `skills/ariadne-onboard/` | The onboarding skill |
 | `memory/` | What onboarding installs into your repository: the hook, the checker and the templates |
+| `opencode/` | The OpenCode plugin and its installer |
 | `agents/` | The five helper roles |
 | `docs/design.md` | The full design and the reasons behind it |
 | `tests/` | Tests |
@@ -177,4 +201,4 @@ To run the tests:
 python3 -m unittest discover -s tests
 ```
 
-OpenCode isn't supported yet.
+The OpenCode tests also need Node.js; without it, they skip.

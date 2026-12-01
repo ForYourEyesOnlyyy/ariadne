@@ -348,8 +348,15 @@ skills/ariadne/scripts/            note-lint, review-package
 skills/ariadne-onboard/            SKILL.md, distil brief
 memory/                            the hook, the linter, the installer and templates, copied into a repository by onboarding
 agents/                            thin named agents per role
+opencode/                          the OpenCode plugin (ariadne.js) and its installer
 tests/                             tests for the scripts and the skill files' size limits
 plugin manifest, README, CHANGELOG
 ```
 
 Onboarding copies the memory module and the hook registration into the target repository, under `.ariadne/`.
+
+### OpenCode
+
+OpenCode runs the same skills, prompts and Python hooks. Two pieces adapt them. `opencode/install` links the skills into OpenCode's config folder and rewrites `agents/*.md` into OpenCode's agent format, with `edit: deny` for the roles that write nothing. `opencode/ariadne.js` is an OpenCode plugin that turns OpenCode's tool events into the Claude Code hook events `area-hook` and `progress-hook` already read, so the hook logic exists once. A hold becomes an error thrown from the before-hook, which OpenCode shows to the model as the reason the call failed. OpenCode 2 runs subagents in the background, so the plugin logs a role's reply when the child session goes idle.
+
+The same plugin file serves as the repository's own copy, `.opencode/plugins/ariadne-area-hook.js`. It finds `area-hook` next to itself when loaded from a clone and in `.ariadne/bin` when vendored, and the clone's copy stands aside for a vendored one, as the Claude Code plugin's hook does for `.claude/settings.json`.
