@@ -207,7 +207,20 @@ After onboarding, ask for changes the way you normally would: "fix the login tim
 
 The agent reads the matching areas and lists the decisions that apply. On a conflict it shows you the decision, the reason, and your options: keep the decision, go against it, or drop that part of the request. To go against a decision you have to name it, for example "override storage-2". A plain "yes" doesn't count.
 
-Then it picks a mode and says which: `Mode: quick (...)` or `Mode: full (...)`.
+Then, before it changes any file, the agent sends a short brief and waits for your answer:
+
+```
+Prior work: read INDEX.md, billing.md
+- billing-3 (in force): invoices are immutable once sent; the fix keeps that
+Mode: quick (billing/retry.py and its test; area billing)
+Plan: retry the webhook on 5xx only, three times with backoff
+Why: today every failure is retried, including 4xx the provider will never accept
+Instead of: a retry queue shared by all webhooks (5 files, 2 areas, new table)
+Test first: a 400 from the provider is not retried
+Progress: http://127.0.0.1:4747/
+```
+
+The brief tells you which mode the agent picked and why, what it is about to build, and the main alternative it passed over. Correct it now, before any code exists. Any reply that doesn't change the plan counts as go. In full mode the brief comes with the first clarifying questions, in the same message.
 
 **Quick mode** is for small changes: about three files or fewer, in one area, with no change to a public interface or a storage format. The agent writes a failing test, makes it pass, runs your project's checks, and commits. If the change turns out bigger than it looked, it switches to full mode and keeps what it has.
 

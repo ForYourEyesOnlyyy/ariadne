@@ -33,11 +33,14 @@ PAGE = os.path.join(HERE, "watch.html")
 FIRST_PORT, PORT_TRIES = 4747, 20
 STALE_SECONDS = 2 * 3600
 
+WAITS = ("brief", "approval")
+
 RAILS = {
-    "full": [("prior-work", "Prior work"), ("clarify", "Clarify"), ("note", "Change note"),
+    "full": [("prior-work", "Prior work"), ("brief", "Brief"), ("clarify", "Clarify"), ("note", "Change note"),
              ("check", "Check"), ("approval", "Approval"), ("execute", "Waves"),
              ("record", "Record"), ("final-review", "Final review"), ("done", "Done")],
-    "quick": [("prior-work", "Prior work"), ("locate", "Locate"), ("test", "Failing test"),
+    "quick": [("prior-work", "Prior work"), ("locate", "Locate"), ("brief", "Brief"),
+              ("test", "Failing test"),
               ("checks", "Checks"), ("record", "Record"), ("done", "Done")],
 }
 
@@ -220,7 +223,7 @@ def run_state(root, slug, runs_log):
     if done:
         current = "done"
     names = [k for k, _ in RAILS[mode]]
-    first = "locate" if mode == "quick" else "clarify"
+    first = "locate" if mode == "quick" else "brief"
     step_times = {s["name"]: s["t"] for s in steps}
     if ledger.get("started"):
         step_times.setdefault(first, ledger["started"])
@@ -232,7 +235,7 @@ def run_state(root, slug, runs_log):
         elif key == "prior-work" or (reached >= 0 and i < reached):
             state = "done"
         elif i == reached:
-            state = "waiting" if key == "approval" else "active"
+            state = "waiting" if key in WAITS and key == current else "active"
         else:
             state = "pending"
         if mode == "full" and key == "check" and not done and any(
@@ -265,7 +268,7 @@ def run_state(root, slug, runs_log):
     if done:
         ends = [parse_time(s["t"]) for s in steps if s["name"] == "done" and s.get("t")]
         ended = ends[0] if ends else last_activity
-    status = "done" if done else ("waiting" if current == "approval" else "running")
+    status = "done" if done else ("waiting" if current in WAITS else "running")
     if not done and time.time() - last_activity > STALE_SECONDS:
         status = "stale"
 
