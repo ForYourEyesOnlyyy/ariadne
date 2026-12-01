@@ -69,7 +69,7 @@ git clone https://github.com/ForYourEyesOnlyyy/ariadne ~/ariadne
 python3 ~/ariadne/codex/install
 ```
 
-The installer adds three things to `~/.codex` (or `$CODEX_HOME`): links to the two skills, the five helper agents, and hooks in `hooks.json` that run Ariadne's hook scripts. It keeps any hooks you already have. Then start Codex, type `/hooks`, and trust the Ariadne hooks. Codex runs no new or changed hook until you do. To update Ariadne later, run `git pull` in the clone; if its hooks changed, trust them again.
+The installer adds three things to `~/.codex` (or `$CODEX_HOME`): links to the two skills, the five helper agents, and hooks in `hooks.json` that run Ariadne's hook scripts. It keeps any hooks you already have. Then start Codex, type `/hooks`, and trust the Ariadne hooks. Codex runs no new or changed hook until you do. It doesn't warn you when it skips one, so if Ariadne never pauses an edit, check `/hooks` first. To update Ariadne later, run `git pull` in the clone; if its hooks changed, trust them again.
 
 Add `--project <repo>` to install into one repository's `.codex/` folder instead. Codex reads that folder only in a project you trust.
 
@@ -85,7 +85,7 @@ What works differently in Codex:
 
 - Codex reads files with shell commands, not a Read tool. Reading an area file counts as reading it when the command names the file, as in `cat docs/areas/storage.md`. A search that only matches inside the file, such as `rg term docs/areas`, does not, so the hook may pause one edit it didn't need to.
 - Codex reads `AGENTS.md`, not `CLAUDE.md`. Onboarding writes the rule there.
-- The scout and checker run in Codex's read-only sandbox. The verifier and reviewer keep your session's sandbox, because they run tests and builds.
+- Codex can't limit a helper to reading: it ignores sandbox settings in agent files. The helpers that should write nothing (scout, checker, verifier, reviewer) are only told not to, as with Claude Code's shell.
 - Codex helpers run in the background. Matching a reply on the progress page to the dispatch that started it uses the helper's transcript; if that is missing, two helpers of the same role may swap labels on the page.
 
 ## Set up a repository

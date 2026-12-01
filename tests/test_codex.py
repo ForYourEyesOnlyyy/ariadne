@@ -277,11 +277,10 @@ class InstallCase(unittest.TestCase):
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "apply_patch")
         self.assertEqual(hooks["PreToolUse"][1]["matcher"], "spawn_agent")
 
-    def test_only_the_pure_readers_get_a_read_only_sandbox(self):
+    def test_roles_set_no_sandbox(self):
+        # Codex ignores sandbox_mode in a role file, so writing one would only mislead.
         self.run_install()
-        self.assertEqual(self.agent("scout").get("sandbox_mode"), "read-only")
-        self.assertEqual(self.agent("checker").get("sandbox_mode"), "read-only")
-        for role in ("executor", "verifier", "reviewer"):
+        for role in ("scout", "executor", "checker", "verifier", "reviewer"):
             self.assertNotIn("sandbox_mode", self.agent(role))
 
     def test_models_by_tier(self):

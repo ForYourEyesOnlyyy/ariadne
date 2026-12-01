@@ -31,9 +31,6 @@ SKILLS = ("ariadne", "ariadne-onboard")
 ROLES = ("scout", "executor", "checker", "verifier", "reviewer")
 # Claude Code's model names in agents/*.md, by tier.
 TIERS = {"haiku": "cheap", "sonnet": "mid", "inherit": "top"}
-# Roles that only read. The verifier and reviewer also write nothing, but they run tests
-# and builds, which often write caches and build output, so they keep the session's sandbox.
-READ_ONLY = ("scout", "checker")
 
 
 def config_dir(argv):
@@ -71,8 +68,12 @@ def toml_string(text):
     return json.dumps(text, ensure_ascii=False)
 
 
-def codex_agent(path, role, models):
-    """A Claude Code agent file rewritten as a Codex agent role file (TOML)."""
+def codex_agent(path, models):
+    """A Claude Code agent file rewritten as a Codex agent role file (TOML).
+
+    Codex applies only a role's instructions, model and similar settings; it ignores a
+    role's sandbox_mode, so the roles that write nothing rely on their instructions alone.
+    """
     fields, body = parse_agent(path)
     lines = [
         "# Written by {}; rerun it to update.".format(os.path.join(HERE, "install")),
@@ -82,8 +83,6 @@ def codex_agent(path, role, models):
     model = models.get(TIERS.get(fields.get("model", "inherit"), "top"))
     if model:
         lines.append("model = {}".format(toml_string(model)))
-    if role in READ_ONLY:
-        lines.append('sandbox_mode = "read-only"')
     lines.append("developer_instructions = {}".format(toml_string(body.rstrip() + "\n")))
     return "\n".join(lines) + "\n"
 
@@ -160,7 +159,7 @@ def install(target, models):
     os.makedirs(agents, exist_ok=True)
     for role in ROLES:
         with open(os.path.join(agents, "ariadne-{}.toml".format(role)), "w") as f:
-            f.write(codex_agent(os.path.join(CHECKOUT, "agents", "ariadne-{}.md".format(role)), role, models))
+            f.write(codex_agent(os.path.join(CHECKOUT, "agents", "ariadne-{}.md".format(role)), models))
 
     path = os.path.join(target, "hooks.json")
     data = read_json(path)
