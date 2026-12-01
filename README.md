@@ -234,6 +234,8 @@ The brief tells you which mode the agent picked and why, what it is about to bui
 6. **Record.** The decisions you approved go into the record.
 7. **Final review.** One last review of the whole branch.
 
+At the end of every run, in both modes, the agent proposes updates to the record. These are new decisions worth keeping, and existing entries the change made stale. Each comes with its exact text, and you answer "yes" or pick the ones you want. When there is nothing to change, it names the entries it checked.
+
 The agent doesn't push or merge unless you ask.
 
 You can also ask about the past: "Did we ever try X?", "Why does the code do Y?", or "What changed since Monday?" The answers come from the record, new decisions first.

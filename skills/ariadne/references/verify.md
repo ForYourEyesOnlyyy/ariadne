@@ -43,4 +43,4 @@ After Record, when the branch had more than one wave. A one-wave branch skips th
 
 Dispatch `ariadne-reviewer` with `lens: final` and that package. BLOCKER and WARNING get one fix round as above.
 
-Then append the run log line and report to the user: what was built against each acceptance line, the checks run with their results, what was recorded, what was deferred, and every ruling. Offer the project's usual next step (a pull request or a merge). Do not push or merge unless asked.
+Then append the run log line and report to the user: what was built against each acceptance line, the checks run with their results, what was recorded, the record proposal (see Record in the skill), what was deferred, and every ruling. Offer the project's usual next step (a pull request or a merge). Do not push or merge unless asked.

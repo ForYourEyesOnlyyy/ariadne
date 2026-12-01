@@ -8,6 +8,10 @@ Brief before the first edit
 - Nobody answering: the brief is sent and the run carries on.
 - The progress page has a Brief step in both modes and shows "Needs you" while the brief waits.
 
+Record proposal at the end of every run
+- Every run ends by proposing record updates with their exact text: entries in the touched areas that the change made stale (by the README's three ways of changing an entry), and new decisions found in the answer to the brief, rulings, or an unwritten rule a bug broke. "yes" writes them as their own commit.
+- "Nothing to change" now names the entries checked.
+
 GigaCode support
 - `gigacode/install` installs Ariadne into GigaCode CLI from a clone of this repository: links to both skills, the five roles as GigaCode agents, and hooks merged into `~/.gigacode/settings.json`. `--project` installs into one repository, `--cheap`, `--mid` and `--top` set models (the scout defaults to GigaCode's `fast` model), `--uninstall` removes it all and leaves the rest of `settings.json` as it was.
 - `gigacode/hook` runs the same Python hooks as Claude Code on GigaCode's hook events: it holds the first edit in an area, counts reads of the record, reports a record that fails its checks, forgets what was seen after a compaction, and logs subagent dispatches and replies for the progress page.
