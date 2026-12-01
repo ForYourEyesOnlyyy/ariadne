@@ -355,6 +355,7 @@ memory/                            the hook, the linter, the installer and templ
 agents/                            thin named agents per role
 opencode/                          the OpenCode plugin (ariadne.js) and its installer
 gigacode/                          the GigaCode hook script and its installer
+codex/                             the Codex hook script and its installer
 tests/                             tests for the scripts and the skill files' size limits
 plugin manifest, README, CHANGELOG
 ```
@@ -372,3 +373,9 @@ The same plugin file serves as the repository's own copy, `.opencode/plugins/ari
 GigaCode CLI, a fork of Qwen Code, also runs the same skills, prompts and Python hooks. Its hooks are command hooks in Claude Code's shape, configured in `settings.json`, so no plugin is needed: `gigacode/hook` is a short script that renames GigaCode's tools (`write_file`, `edit`, `read_file`, `agent`) and arguments to Claude Code's before it runs `area-hook` or `progress-hook`. A hold stays exit code 2. A report after an edit is returned as `additionalContext`, because exit code 2 after a tool can mark a finished edit as failed. `gigacode/install` links the skills into `~/.gigacode`, rewrites `agents/*.md` into GigaCode's agent format with GigaCode's read-only tools for the roles that write nothing, and merges the hooks into `settings.json`, keeping everything else there.
 
 `memory/install --gigacode` copies the same script to `.ariadne/bin/gigacode-hook` and registers it in the repository's `.gigacode/settings.json`. The clone's copy stands aside where that registration exists.
+
+### Codex
+
+Codex CLI runs the same skills, prompts and Python hooks. Its hooks are command hooks in Claude Code's shape, read from `hooks.json` in Codex's home folder or a trusted project's `.codex/`, so no plugin is needed. Its tools are what differ: every edit is one `apply_patch` call carrying the patch text, files are read through the shell, and subagents start with `spawn_agent` and report through `wait_agent`. `codex/hook` turns these into the events `area-hook` and `progress-hook` already read: one Edit event per file in a patch, a Read event for each Markdown file a shell command names, an Agent dispatch for `spawn_agent`. `spawn_agent` gets no PostToolUse event, so the hook keeps the dispatches it has seen and, on SubagentStop, logs the reply against the dispatch whose message appears in the agent's transcript, else the oldest one of the same role. A hold stays exit code 2. A report after an edit is returned as `additionalContext`, because exit code 2 after a tool counts as a block in Codex.
+
+Codex runs a new or changed hook only after the user trusts it with `/hooks`; Ariadne does not get around that. `codex/install` links the skills into Codex's home folder, writes `agents/*.md` as Codex agent role files with the agent body as `developer_instructions` (Codex ignores a role's sandbox setting, so the read-only roles rely on their instructions), and merges the hooks into `hooks.json`, keeping everything else there. `memory/install --codex` copies the same script to `.ariadne/bin/codex-hook` and registers it in the repository's `.codex/hooks.json`. The clone's copy stands aside where that registration exists.
