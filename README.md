@@ -7,7 +7,7 @@
 
 <h1 align="center">Ariadne</h1>
 
-<p align="center">A plugin for Claude Code and OpenCode that helps coding agents remember why your code is the way it is.</p>
+<p align="center">A plugin for Claude Code, OpenCode and Codex that helps coding agents remember why your code is the way it is.</p>
 
 ---
 
@@ -26,7 +26,7 @@ The record lives in your repository as plain Markdown files. You can read and ed
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai), Python 3 and git.
+You need [Claude Code](https://claude.com/claude-code), [OpenCode](https://opencode.ai) or [Codex CLI](https://github.com/openai/codex), Python 3 and git.
 
 ### Claude Code
 
@@ -60,6 +60,34 @@ python3 ~/ariadne/opencode/install --cheap anthropic/claude-haiku-5-5 --mid anth
 
 Without these options, every helper uses your session's model.
 
+### Codex
+
+Clone this repository somewhere it can stay, then run its installer:
+
+```
+git clone https://github.com/ForYourEyesOnlyyy/ariadne ~/ariadne
+python3 ~/ariadne/codex/install
+```
+
+The installer adds three things to `~/.codex` (or `$CODEX_HOME`): links to the two skills, the five helper agents, and hooks in `hooks.json` that run Ariadne's hook scripts. It keeps any hooks you already have. Then start Codex, type `/hooks`, and trust the Ariadne hooks. Codex runs no new or changed hook until you do. To update Ariadne later, run `git pull` in the clone; if its hooks changed, trust them again.
+
+Add `--project <repo>` to install into one repository's `.codex/` folder instead. Codex reads that folder only in a project you trust.
+
+To give the cheaper helpers their own models, pass Codex model names:
+
+```
+python3 ~/ariadne/codex/install --cheap <model> --mid <model>
+```
+
+Without these options, every helper uses your session's model.
+
+What works differently in Codex:
+
+- Codex reads files with shell commands, not a Read tool. Reading an area file counts as reading it when the command names the file, as in `cat docs/areas/storage.md`. A search that only matches inside the file, such as `rg term docs/areas`, does not, so the hook may pause one edit it didn't need to.
+- Codex reads `AGENTS.md`, not `CLAUDE.md`. Onboarding writes the rule there.
+- The scout and checker run in Codex's read-only sandbox. The verifier and reviewer keep your session's sandbox, because they run tests and builds.
+- Codex helpers run in the background. Matching a reply on the progress page to the dispatch that started it uses the helper's transcript; if that is missing, two helpers of the same role may swap labels on the page.
+
 ## Set up a repository
 
 Open Claude Code in the repository you want to use it in and say:
@@ -70,7 +98,7 @@ Claude then works through these steps with you.
 
 1. **Finds your documents.** Claude looks for specs, design docs, ADRs, plans and READMEs on your main branch. It tells you what it found before it reads any of them.
 2. **Proposes areas.** Claude splits your code into areas, such as `storage`, `auth` or `cli`, usually four to twelve. **You review the list.** Change names, merge areas or move folders until it looks right to you.
-3. **Installs the pieces.** Claude creates `docs/areas/`, adds the hook to `.claude/settings.json` (and to `.opencode/plugins/` in OpenCode), and adds a check to git that runs when you commit. Claude commits this setup as its own commit.
+3. **Installs the pieces.** Claude creates `docs/areas/`, adds the hook to `.claude/settings.json` (and to `.opencode/plugins/` in OpenCode, `.codex/hooks.json` in Codex), and adds a check to git that runs when you commit. Claude commits this setup as its own commit.
 4. **Pulls decisions out of your documents.** For each area, Claude reads the documents and drafts short entries. It only writes down a decision when a document gives the reason. It never guesses a reason from the code.
 5. **Shows you the entries.** You get one line per entry and a few questions about decisions with no written reason. **You approve, edit or reject each one.** Only what you approve goes into the record.
 6. **Adds a rule to `CLAUDE.md` or `AGENTS.md`.** Any agent in the repo now knows to read the record before it changes code.
@@ -170,7 +198,7 @@ Ariadne uses five helper roles. Each one has a default model:
 | Verifier | Checks a wave against the plan | Same as your session |
 | Reviewer | Reviews risky changes and the final branch | Same as your session |
 
-The verifier and reviewer use whatever model you picked for your session, so switching to a stronger model makes the reviews stronger too. Use the `models:` block to override any role in one repository. In OpenCode, write those models as `provider/model`, for example `verifier: anthropic/claude-opus-5-5`.
+The verifier and reviewer use whatever model you picked for your session, so switching to a stronger model makes the reviews stronger too. Use the `models:` block to override any role in one repository. In OpenCode, write those models as `provider/model`, for example `verifier: anthropic/claude-opus-5-5`. In Codex, write a Codex model name.
 
 ## Turning things off
 
@@ -179,7 +207,7 @@ The verifier and reviewer use whatever model you picked for your session, so swi
 | The progress page | Add `watch: off` to `.ariadne/config.yaml` |
 | The check at commit time | Delete `.git/hooks/pre-commit`, or remove the Ariadne line from it. If you use the pre-commit framework, remove the `ariadne-area-lint` entry from `.pre-commit-config.yaml` |
 | Ariadne for one repository | Move or delete `docs/areas/INDEX.md`. Without it, the hook does nothing and the pipeline skips reading and writing the record |
-| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code. In OpenCode, run `python3 ~/ariadne/opencode/install --uninstall` |
+| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code. In OpenCode, run `python3 ~/ariadne/opencode/install --uninstall`. In Codex, run `python3 ~/ariadne/codex/install --uninstall` |
 
 The hook has no switch of its own. It runs wherever the plugin is installed and the repository has a record.
 
@@ -191,6 +219,7 @@ The hook has no switch of its own. It runs wherever the plugin is installed and 
 | `skills/ariadne-onboard/` | The onboarding skill |
 | `memory/` | What onboarding installs into your repository: the hook, the checker and the templates |
 | `opencode/` | The OpenCode plugin and its installer |
+| `codex/` | The Codex hook script and its installer |
 | `agents/` | The five helper roles |
 | `docs/design.md` | The full design and the reasons behind it |
 | `tests/` | Tests |
