@@ -2,7 +2,9 @@
 
 Settle what the request leaves open, at the lowest cost to the user.
 
-If the request and the code leave nothing open, say `Nothing open.` and go to the change note.
+The first round goes in the brief's message, after its lines (see Brief in the skill). Later rounds are messages of their own.
+
+If the request and the code leave nothing open, the brief says `Nothing open.` in place of questions, and the answer to the brief takes you to the change note.
 
 Otherwise ask in rounds:
 

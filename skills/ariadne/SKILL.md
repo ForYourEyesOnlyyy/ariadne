@@ -13,7 +13,7 @@ The record is the folder `docs/areas`, or the folder named by `areas:` in `.aria
 
 ```
 request → Prior work → conflict? stop and wait
-                     → Mode: quick | full
+                     → Mode: quick | full → Brief: stop and wait
 quick: locate, failing test, make it pass, checks, record, commit, report
 full:  clarify → change note → check → approval → waves (execute, verify) → record → final review
 ```
@@ -24,7 +24,7 @@ Do this before reading code, planning or editing.
 
 1. Read `INDEX.md`. Pick every area whose terms match the wording of the request or whose paths match files the request names.
 2. Read each picked area file whole. Where an entry has `Related:` pointing into another file, read that one entry and go no further.
-3. Tell the user in a few lines which files you read, each entry that bears on the request by id with one line on how, and whether anything conflicts:
+3. Note which files you read, each entry that bears on the request by id with one line on how, and whether anything conflicts. On a conflict, send the conflict message (below) now. Otherwise these lines open the brief:
 
        Prior work: read INDEX.md, storage.md
        - storage-2 (dropped): the request's caching is the approach dropped here
@@ -32,7 +32,7 @@ Do this before reading code, planning or editing.
        Conflicts: storage-2
 
    When nothing matches: `Prior work: read INDEX.md, no area matches yet.`
-4. Match again by path once you know which files will change. Read any area you had not read, and if an entry bears on the work, say so before editing.
+4. Match again by path once you know which files will change. Read any area you had not read. If an entry bears on the work, put it in the brief, or say so before editing when the brief is already sent.
 
 A hook in the repository holds the first edit in any area whose file you have not read. If it holds an edit, read what it prints and treat it as step 4.
 
@@ -60,30 +60,52 @@ When nobody will answer, build nothing that conflicts. The conflict message is t
 
 ## Mode
 
-Read as much code as the choice needs, change nothing, then print one line: `Mode: quick (<why>)` or `Mode: full (<why>)`. Then open the run (Progress, below).
+Read as much code as the choice needs and change nothing. The choice is the brief's `Mode:` line, which names the files you expect to edit and their areas so the user can check the size: `Mode: quick (<files>; area <area>)` or `Mode: full (<files or their count>; areas <areas>; <why>)`. Open the run (Progress, below) before you send the brief.
 
 Quick when all of these hold: about three source files or fewer, plus tests; one area; no storage format or public interface beyond what the request spells out; no parts worth building in parallel. Otherwise full.
 
-Size alone decides. An agreed override does not make a change full. When unsure, start quick. The moment the change outgrows the test, print `Mode: full (outgrew quick: <why>)`, run `watch start` again with `--mode full`, and continue in full mode with what you have.
+Size alone decides. An agreed override does not make a change full. When unsure, start quick. The moment the change outgrows the test, or the answer to the brief makes it outgrow it, print `Mode: full (outgrew quick: <why>)`, run `watch start` again with `--mode full`, and continue in full mode with what you have.
 
 ## Progress
 
-Right after the Mode line, pick a short slug for the change and open the run:
+Once the mode is chosen, pick a short slug for the change and open the run:
 
     python3 SKILL/scripts/watch start <slug> --mode <quick|full> --request "<the request, under 80 characters>"
 
-It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, with the Mode line. Then mark each step as it starts with `python3 SKILL/scripts/watch step <slug> <step>`:
+It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, as the brief's last line. Then mark each step as it starts with `python3 SKILL/scripts/watch step <slug> <step>`:
 
-- Quick: `test` at step 2, `checks` at 3, `record` at 4, `done` after the run log line.
-- Full: `clarify`, `note`, `check`, `approval` when you ask for it, `execute` before the first wave, `record`, `final-review`, and `done` after the run log line.
+- Quick: `brief` when you send the brief, `test` at step 2, `checks` at 3, `record` at 4, `done` after the run log line.
+- Full: `brief`, `clarify` for any further round of questions, `note`, `check`, `approval` when you ask for it, `execute` before the first wave, `record`, `final-review`, and `done` after the run log line.
 
 A hook logs each dispatch and reply for the page; you log nothing extra. If `watch` fails, say so once and carry on: the page never stops a run. With `watch: off` in `.ariadne/config.yaml`, `start` writes the ledger and starts no page.
+
+## Brief
+
+Before the first edit, in both modes, send one message and end your turn. It is the user's chance to correct the approach before any code exists:
+
+    Prior work: read INDEX.md, api.md
+    - api-4 (in force): limits are per account, not per key; the fix keeps it
+    Mode: quick (api/export.py and its test; area api)
+    Plan: check the account's rate limit in the export handler before the job is queued, as import does
+    Why: only the import handler checks the limit, so exports bypass it
+    Instead of: one check in the shared request middleware (4 files, 2 areas, changes the handler signature)
+    Test first: an export over the limit gets 429 and queues nothing
+    Open: on overload import answers 429 and export 503. Make both 429?
+    Progress: http://127.0.0.1:4747/
+
+- **Plan:** what you will build, from the code you read. One or two lines in quick mode, three to five in full.
+- **Why:** the cause or the reason, found in the code, not the request reworded.
+- **Instead of:** the main other way to do it and what it would cost. It is required. The usual fork is a fix where the problem shows against a fix in the shared place every caller goes through. Only when no other way is worth naming, write `Instead of: nothing worth naming`.
+- **Test first:** quick mode only, the failing test you will write.
+- **Open:** what only the user can decide. Leave the line out when nothing is open. In full mode the numbered questions of Clarify (`references/clarify.md`) take its place, in the same message.
+
+Then wait. A reply that does not change the plan is the go. If the reply changes the plan, choose the mode again for the new plan; send a new brief only when what you would now build goes beyond what the user said. A new request later in the session is a new run with its own brief.
 
 ## Quick mode
 
 You build it yourself. No note, no agents; the run folder holds only the ledger.
 
-1. Locate the code. Do step 4 of Prior work.
+1. Locate the code. Do step 4 of Prior work. Send the brief and wait for the answer.
 2. Write a failing test for the bug or the new behaviour, then make it pass with the smallest change. If the project has no tests for this code, say so and verify by running it.
 3. Run the project's checks: tests, lint, types, whatever it uses.
 4. Record (below).
@@ -115,6 +137,7 @@ Skip this when the repository has no record.
 Record a decision only when it is hard to reverse, would surprise a reader without context, and came from a real trade-off. Most changes record nothing. That is correct, and you say "Recorded: nothing" in the report.
 
 - **Full mode:** write the entries the user approved with the note. A decision made mid-flight (a `Ruling:` in the ledger) that passes the gate is proposed to the user first.
+- **The brief's answer:** when the user picked the Instead of, or changed the approach for a reason of design, that choice is a candidate entry. Put it to the gate above, and propose it if it passes.
 - **Quick mode:** an agreed override is recorded as its option described. Any other entry is proposed in the final report with its exact text and written when the user approves.
 - **Nobody answering:** write nothing new into the record. List the proposed entries in the final report.
 
@@ -149,6 +172,7 @@ Before any dispatch, read the ledger and `git log`. After a context compaction, 
 ## When nobody will answer
 
 - A conflicting part of the request is not built.
+- The brief is sent with `(not waiting: nobody will answer)` after its last line, and the run carries on.
 - Clarify takes its own recommended answers and marks each `(assumed)`.
 - The note counts as approved when the checker passes.
 - Nothing new is written into the record.
@@ -174,11 +198,12 @@ When asked what changed while someone was away, or since a date:
 
 Stop and correct course if you notice any of these:
 
-- a file changed before the prior-work message
+- a file changed before the brief was answered
+- a brief without an Instead of line
 - a conflict built over in the same turn that reports it
 - an override taken from "yes to all" or from an approved note
 - an override built with the old entry left untouched
-- no Mode line
+- no brief, or a brief with no Mode line
 - quick mode continuing after the change outgrew it
 - an entry written that the user never saw
 - work declared finished before Record

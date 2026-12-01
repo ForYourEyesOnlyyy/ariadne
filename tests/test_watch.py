@@ -274,8 +274,8 @@ class StateTest(RunCase):
         folder, note = self.full_run_to_wave_two()
         run = self.run_state()
         self.assertEqual(run["current"], "execute")
-        self.assertEqual([s["state"] for s in run["rail"]][:7],
-                         ["done", "done", "done", "done", "done", "active", "pending"])
+        self.assertEqual([s["state"] for s in run["rail"]][:8],
+                         ["done", "done", "done", "done", "done", "done", "active", "pending"])
         w1, w2 = run["waves"]
         self.assertEqual(w1["status"], "fixing")
         self.assertEqual([t["status"] for t in w1["tasks"]], ["merged", "merged"])
@@ -322,8 +322,23 @@ class StateTest(RunCase):
         self.open_run("q", "quick")
         self.cli("step", "q", "checks")
         rail = self.run_state("q")["rail"]
-        self.assertEqual([s["key"] for s in rail], ["prior-work", "locate", "test", "checks", "record", "done"])
-        self.assertEqual([s["state"] for s in rail], ["done", "done", "done", "active", "pending", "pending"])
+        self.assertEqual([s["key"] for s in rail],
+                         ["prior-work", "locate", "brief", "test", "checks", "record", "done"])
+        self.assertEqual([s["state"] for s in rail], ["done", "done", "done", "done", "active", "pending", "pending"])
+
+    def test_brief_shows_as_waiting_in_both_modes(self):
+        for slug, mode in (("q", "quick"), ("f", "full")):
+            self.open_run(slug, mode)
+            rail = self.run_state(slug)["rail"]
+            self.assertNotIn("waiting", [s["state"] for s in rail], mode)
+            self.cli("step", slug, "brief")
+            run = self.run_state(slug)
+            self.assertEqual(run["status"], "waiting", mode)
+            self.assertEqual(next(s for s in run["rail"] if s["key"] == "brief")["state"], "waiting", mode)
+            self.cli("step", slug, "test" if mode == "quick" else "note")
+            run = self.run_state(slug)
+            self.assertEqual(run["status"], "running", mode)
+            self.assertEqual(next(s for s in run["rail"] if s["key"] == "brief")["state"], "done", mode)
 
     def test_replies_without_a_call_id_close_the_matching_dispatch(self):
         folder = self.open_run()

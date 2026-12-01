@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Brief before the first edit
+- Before it changes any file, the pipeline now sends a brief and waits for an answer: prior work, the Mode line with the files and areas it expects to touch, the plan, why, the main alternative it passed over ("Instead of", required), and in quick mode the failing test it will write. Any reply that keeps the plan is the go. In full mode the brief carries the first round of clarifying questions.
+- A reply that picks the alternative makes the run size itself again, and the choice is put to the record's gate as a candidate entry.
+- Nobody answering: the brief is sent and the run carries on.
+- The progress page has a Brief step in both modes and shows "Needs you" while the brief waits.
+
 GigaCode support
 - `gigacode/install` installs Ariadne into GigaCode CLI from a clone of this repository: links to both skills, the five roles as GigaCode agents, and hooks merged into `~/.gigacode/settings.json`. `--project` installs into one repository, `--cheap`, `--mid` and `--top` set models (the scout defaults to GigaCode's `fast` model), `--uninstall` removes it all and leaves the rest of `settings.json` as it was.
 - `gigacode/hook` runs the same Python hooks as Claude Code on GigaCode's hook events: it holds the first edit in an area, counts reads of the record, reports a record that fails its checks, forgets what was seen after a compaction, and logs subagent dispatches and replies for the progress page.
