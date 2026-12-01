@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""GigaCode hook: runs one of Ariadne's Claude Code hooks on a GigaCode hook event.
+
+Usage: hook area|progress   (GigaCode passes the event as JSON on stdin)
+
+GigaCode CLI, a fork of Qwen Code, sends hook events in Claude Code's shape but with its own
+tool names (write_file, edit, read_file, agent) and, in some versions, other argument names.
+This script renames those, runs memory/area-hook or skills/ariadne/scripts/progress-hook on
+the renamed event, and passes the result back: a held edit stays exit code 2 with the reason
+on stderr, and a report after an edit becomes the tool result's additional context, so the
+edit is not mistaken for a failure.
+
+One file, two uses:
+  - In an Ariadne checkout (gigacode/install registers it in ~/.gigacode/settings.json),
+    it runs the checkout's area-hook and progress-hook.
+  - Copied into a repository as .ariadne/bin/gigacode-hook by memory/install, it runs the
+    area-hook next to it, for anyone who opens the repository in GigaCode.
+Where the repository registers its own copy, the checkout's copy leaves the edit guard to it,
+so the entries are never shown twice. Any failure lets the tool call through.
+"""
+
+# Vendored into repositories by Ariadne. It is not the host project's code.
+# fmt: off
+# ruff: noqa
+# flake8: noqa
+# mypy: ignore-errors
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CHECKOUT = os.path.dirname(HERE) if os.path.exists(os.path.join(HERE, "..", "memory", "area-hook")) else None
+VENDORED = os.path.join(".ariadne", "bin", "gigacode-hook")
+# What the agent tool returns when it starts the agent in the background (Qwen Code 0.29).
+LAUNCHED = re.compile(r"Background agent launched.*?task_id:\s*(\S+)", re.S)
+
+TOOLS = {
+    "write_file": "Write", "edit": "Edit", "replace": "Edit", "notebook_edit": "NotebookEdit",
+    "read_file": "Read", "agent": "Agent", "task": "Agent",
+}
+
+
+def script(kind, root):
+    if CHECKOUT is None:
+        return os.path.join(HERE, "area-hook") if kind == "area" else None
+    if kind == "progress":
+        return os.path.join(CHECKOUT, "skills", "ariadne", "scripts", "progress-hook")
+    try:
+        with open(os.path.join(root, ".gigacode", "settings.json")) as f:
+            if VENDORED in f.read():
+                return None
+    except OSError:
+        pass
+    return os.path.join(CHECKOUT, "memory", "area-hook")
+
+
+def repo_root(cwd):
+    p = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else cwd
+
+
+def translate(event):
+    """The event as Claude Code would have sent it."""
+    event = dict(event)
+    tool = event.get("tool_name")
+    if tool in TOOLS:
+        event["tool_name"] = TOOLS[tool]
+    tool_input = dict(event.get("tool_input") or {})
+    path = (tool_input.get("file_path") or tool_input.get("absolute_path")
+            or tool_input.get("path") or tool_input.get("notebook_path"))
+    if path and event["tool_name"] != "Agent":
+        tool_input["file_path"] = path
+    event["tool_input"] = tool_input
+    response = event.get("tool_response")
+    if isinstance(response, dict) and "llmContent" in response:
+        content = response.get("llmContent") or response.get("returnDisplay")
+        launched = LAUNCHED.search(content) if isinstance(content, str) else None
+        if launched and event["tool_name"] == "Agent":
+            # Its reply comes with SubagentStop, whose agent_id is this task_id.
+            event["tool_response"] = {"status": "async_launched", "agentId": launched.group(1)}
+        else:
+            event["tool_response"] = {"content": content}
+    return event
+
+
+def main(kind):
+    event = json.load(sys.stdin)
+    cwd = event.get("cwd") or os.getcwd()
+    target = script(kind, repo_root(cwd))
+    if not target or not os.path.exists(target):
+        return 0
+    env = dict(os.environ)
+    # GigaCode sets this to the session's folder, which need not be the repository root.
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    p = subprocess.run([sys.executable, target], input=json.dumps(translate(event)),
+                       capture_output=True, text=True, cwd=cwd, env=env, timeout=30)
+    message = (p.stderr or "").strip()
+    if p.returncode != 2 or not message:
+        return 0
+    if event.get("hook_event_name") == "PreToolUse":
+        sys.stderr.write(message + "\n")
+        return 2
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": event.get("hook_event_name"), "additionalContext": message}}))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "area"))
+    except Exception:
+        sys.exit(0)
