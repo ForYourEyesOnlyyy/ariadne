@@ -8,7 +8,7 @@
 <h1 align="center">Ariadne</h1>
 
 <p align="center"><b>Coding agents that remember why your code is the way it is.</b><br>
-A plugin for Claude Code, OpenCode and GigaCode.</p>
+A plugin for Claude Code, OpenCode, GigaCode and Codex.</p>
 
 <p align="center">
   <a href="https://github.com/ForYourEyesOnlyyy/ariadne/releases/latest"><img src="https://img.shields.io/badge/release-v1.1.0-2f6feb" alt="Release v1.1.0"></a>
@@ -16,6 +16,7 @@ A plugin for Claude Code, OpenCode and GigaCode.</p>
   <a href="#claude-code"><img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"></a>
   <a href="#opencode"><img src="https://img.shields.io/badge/OpenCode-1.18.29%2B%20%7C%202-1f2328" alt="OpenCode 1.18.29+ and 2"></a>
   <a href="#gigacode"><img src="https://img.shields.io/badge/GigaCode-CLI-21a038" alt="GigaCode CLI"></a>
+  <a href="#codex"><img src="https://img.shields.io/badge/Codex-CLI-1f2328" alt="Codex CLI"></a>
   <img src="https://img.shields.io/badge/python-3%2C%20standard%20library%20only-3776ab" alt="Python 3, standard library only">
 </p>
 
@@ -39,7 +40,7 @@ Coding agents forget. A new session doesn't know that your team tried a cache la
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code), [OpenCode](https://opencode.ai) or [GigaCode CLI](https://gitverse.ru/docs/ai/ai-assistant-gigacode/gigacode-cli/), plus Python 3 and git.
+You need [Claude Code](https://claude.com/claude-code), [OpenCode](https://opencode.ai) , [GigaCode CLI](https://gitverse.ru/docs/ai/ai-assistant-gigacode/gigacode-cli/) or [Codex CLI](https://github.com/openai/codex), plus Python 3 and git.
 
 ### Claude Code
 
@@ -108,6 +109,37 @@ Ariadne's GigaCode support was built from GigaCode's documentation and the Qwen 
 
 </details>
 
+### Codex
+
+```
+git clone https://github.com/ForYourEyesOnlyyy/ariadne ~/ariadne
+python3 ~/ariadne/codex/install
+```
+
+Then start Codex, type `/hooks`, and trust the Ariadne hooks. Codex runs no new or changed hook until you do, and doesn't warn you when it skips one, so if Ariadne never pauses an edit, check `/hooks` first.
+
+<details>
+<summary>What the Codex installer does, its options, and what works differently</summary>
+
+The installer adds three things to `~/.codex` (or `$CODEX_HOME`): links to the two skills, the five helper agents, and hooks in `hooks.json` that run Ariadne's hook scripts. It keeps any hooks you already have. Keep the clone where it is. To update Ariadne later, run `git pull` in it; if its hooks changed, trust them again.
+
+Add `--project <repo>` to install into one repository's `.codex/` folder instead. Codex reads that folder only in a project you trust. Every helper uses your session's model unless you pass Codex model names:
+
+```
+python3 ~/ariadne/codex/install --cheap <model> --mid <model>
+```
+
+What works differently in Codex:
+
+- Codex reads files with shell commands, not a Read tool. Reading an area file counts as reading it when the command names the file, as in `cat docs/areas/storage.md`. A search that only matches inside the file, such as `rg term docs/areas`, does not, so the hook may pause one edit it didn't need to.
+- Codex reads `AGENTS.md`, not `CLAUDE.md`. Onboarding writes the rule there.
+- Codex can't limit a helper to reading: it ignores sandbox settings in agent files. The helpers that should write nothing (scout, checker, verifier, reviewer) are only told not to, as with Claude Code's shell.
+- Codex helpers run in the background. Matching a reply on the progress page to the dispatch that started it uses the helper's transcript; if that is missing, two helpers of the same role may swap labels on the page.
+
+Ariadne's Codex support was built from the Codex source and tested with Codex CLI 0.172.0 driven by a scripted stand-in model. It has not yet run with a real model.
+
+</details>
+
 ### Then onboard a repository
 
 Open your agent in the repository you want to use it in and say:
@@ -161,7 +193,7 @@ Say "onboard this repo to Ariadne" and the agent works through these steps with 
 
 1. **Finds your documents.** It looks for specs, design docs, ADRs, plans and READMEs on your main branch, and tells you what it found before it reads any of them.
 2. **Proposes areas.** It splits your code into areas, such as `storage`, `auth` or `cli`, usually four to twelve. **You review the list.** Change names, merge areas or move folders until it looks right.
-3. **Installs the pieces.** It creates `docs/areas/`, adds the hook to `.claude/settings.json` (and to `.opencode/plugins/` in OpenCode, `.gigacode/settings.json` in GigaCode), and adds a check to git that runs when you commit. This setup goes in its own commit.
+3. **Installs the pieces.** It creates `docs/areas/`, adds the hook to `.claude/settings.json` (and to `.opencode/plugins/` in OpenCode, `.gigacode/settings.json` in GigaCode, `.codex/hooks.json` in Codex), and adds a check to git that runs when you commit. This setup goes in its own commit.
 4. **Pulls decisions out of your documents.** For each area it drafts short entries, and only when a document gives the reason. It never guesses a reason from the code.
 5. **Shows you the entries.** One line per entry, plus a few questions about decisions with no written reason. **You approve, edit or reject each one.** Only what you approve goes into the record.
 6. **Adds a rule to `CLAUDE.md` or `AGENTS.md`.** Any agent in the repo now knows to read the record before it changes code.
@@ -227,7 +259,7 @@ Ariadne uses five helper roles:
 | Verifier | Checks a wave against the plan | Same as your session |
 | Reviewer | Reviews risky changes and the final branch | Same as your session |
 
-The verifier and reviewer follow your session's model, so a stronger session model makes the reviews stronger too. Use the `models:` block to override any role in one repository. In OpenCode, write models as `provider/model`, for example `verifier: anthropic/claude-opus-5-5`. In GigaCode, write a model id or `fast`.
+The verifier and reviewer follow your session's model, so a stronger session model makes the reviews stronger too. Use the `models:` block to override any role in one repository. In OpenCode, write models as `provider/model`, for example `verifier: anthropic/claude-opus-5-5`. In GigaCode, write a model id or `fast`. In Codex, write a Codex model name.
 
 ## Turning things off
 
@@ -236,7 +268,7 @@ The verifier and reviewer follow your session's model, so a stronger session mod
 | The progress page | Add `watch: off` to `.ariadne/config.yaml` |
 | The check at commit time | Delete `.git/hooks/pre-commit`, or remove the Ariadne line from it. If you use the pre-commit framework, remove the `ariadne-area-lint` entry from `.pre-commit-config.yaml` |
 | Ariadne for one repository | Move or delete `docs/areas/INDEX.md`. Without it, the hook does nothing and the pipeline skips reading and writing the record |
-| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code. In OpenCode, run `python3 ~/ariadne/opencode/install --uninstall`. In GigaCode, run `python3 ~/ariadne/gigacode/install --uninstall` |
+| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code. In OpenCode, run `python3 ~/ariadne/opencode/install --uninstall`. In GigaCode, run `python3 ~/ariadne/gigacode/install --uninstall`. In Codex, run `python3 ~/ariadne/codex/install --uninstall` |
 
 The hook has no switch of its own. It runs wherever the plugin is installed and the repository has a record.
 
@@ -249,6 +281,7 @@ The hook has no switch of its own. It runs wherever the plugin is installed and 
 | `memory/` | What onboarding installs into your repository: the hook, the checker and the templates |
 | `opencode/` | The OpenCode plugin and its installer |
 | `gigacode/` | The GigaCode hook script and its installer |
+| `codex/` | The Codex hook script and its installer |
 | `agents/` | The five helper roles |
 | `docs/design.md` | The full design and the reasons behind it |
 | `tests/` | Tests |

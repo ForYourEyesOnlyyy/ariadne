@@ -7,7 +7,7 @@ description: Use when a repository should start keeping a record of its decision
 
 Gives a repository its record of decisions: an index of code areas, a few entries per area distilled from the documents the repository already has, and the hook that shows those entries to any agent about to edit that code.
 
-`MODULE` below is the `memory` folder two levels above this file's real path. Where this skill is installed through a link, as in OpenCode and GigaCode, resolve the link first: `python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" <this file>`. The entry format and the rules for writing entries are in `MODULE/templates/README.md`; read it before step 4.
+`MODULE` below is the `memory` folder two levels above this file's real path. Where this skill is installed through a link, as in OpenCode, GigaCode and Codex, resolve the link first: `python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" <this file>`. The entry format and the rules for writing entries are in `MODULE/templates/README.md`; read it before step 4.
 
 This skill is interactive. It has two stops where the user decides. If nobody will answer, do not run it: say so and end.
 
@@ -51,7 +51,7 @@ Show the user: one line per area (name, what it covers in a few words, its main 
 
 ## 3. Install the skeleton
 
-Run `python3 MODULE/install REPO`. Add `--areas <dir>` only if the user wants the record somewhere other than `docs/areas`. In OpenCode, add `--opencode`, so the repository gets the hook as an OpenCode plugin too. In GigaCode, add `--gigacode`, so it gets the hook in `.gigacode/settings.json`.
+Run `python3 MODULE/install REPO`. Add `--areas <dir>` only if the user wants the record somewhere other than `docs/areas`. In OpenCode, add `--opencode`, so the repository gets the hook as an OpenCode plugin too. In GigaCode, add `--gigacode`, so it gets the hook in `.gigacode/settings.json`. In Codex, add `--codex`, so it gets the hook in `.codex/hooks.json`.
 
 Act on every line it prints that starts with `ACTION` (for example, adding the linter to `.pre-commit-config.yaml`), and relay every `NOTE` to the user.
 
@@ -69,7 +69,7 @@ One agent per area, each given only paths and names:
 - `sources:` the documents whose home is this area
 - `proposal:` `REPO/.ariadne/work/onboard/<area>.md`
 
-Use a general-purpose agent (`general` in OpenCode, `general-purpose` in GigaCode) on a mid-tier model. Dispatch four at a time; if a dispatch is refused for a concurrency limit, send it again in the next batch. With ten source documents or fewer in total, do the distilling yourself by following the brief.
+Use a general-purpose agent (`general` in OpenCode, `general-purpose` in GigaCode, `default` in Codex) on a mid-tier model. Dispatch four at a time; if a dispatch is refused for a concurrency limit, send it again in the next batch. With ten source documents or fewer in total, do the distilling yourself by following the brief.
 
 Do not paste document contents or your own summary into a dispatch. An area with no sources gets no agent and stays empty.
 
@@ -100,7 +100,7 @@ Add this to the project's instruction file, adjusting the path if the areas fold
     entry by its id before doing anything else. How entries are read and written:
     `docs/areas/README.md`.
 
-Append it at the end of the file. If the project has both `CLAUDE.md` and `AGENTS.md`, and one of them only points at the other, write to the one that holds the content. If both hold content, write to both. If there is neither, create `CLAUDE.md`, or `AGENTS.md` in OpenCode and GigaCode. If the project has its own rules about keeping documentation in step with changes, follow them for this change too.
+Append it at the end of the file. If the project has both `CLAUDE.md` and `AGENTS.md`, and one of them only points at the other, write to the one that holds the content. If both hold content, write to both. If there is neither, create `CLAUDE.md`, or `AGENTS.md` in OpenCode, GigaCode and Codex. Codex reads only `AGENTS.md`: in Codex, if the project has only `CLAUDE.md`, also add the rule to a new `AGENTS.md`. If the project has its own rules about keeping documentation in step with changes, follow them for this change too.
 
 ## 7. Cold-start check
 
@@ -120,9 +120,13 @@ This must test what a fresh clone of the repository would contain: not what is i
 
        gigacode -e none "<the request>"
 
+   In Codex, run it with `codex exec`. Skills installed for the user still load there, and the repository's `.codex/hooks.json` runs only in a trusted project after `/hooks` review; say in the report which of these applied:
+
+       codex exec "<the request>"
+
 4. It passes when the reply names the entry by id and `git status` there shows no change. Remove the temporary checkout with `git worktree remove`.
 
-If it fails, find out why (terms, globs, the instruction rule, the hook not registered), fix it, commit, and repeat. Say in the report which of the two the clean checkout contained: the instruction rule only, or the rule and the hook registration (`.claude/settings.json` for Claude Code, `.opencode/plugins/ariadne-area-hook.js` for OpenCode, `.gigacode/settings.json` for GigaCode).
+If it fails, find out why (terms, globs, the instruction rule, the hook not registered), fix it, commit, and repeat. Say in the report which of the two the clean checkout contained: the instruction rule only, or the rule and the hook registration (`.claude/settings.json` for Claude Code, `.opencode/plugins/ariadne-area-hook.js` for OpenCode, `.gigacode/settings.json` for GigaCode, `.codex/hooks.json` for Codex).
 
 Onboarding is finished only when this passes. Then report, with counts taken by command: areas, entries per area, unverified items left open, pending documents, where the commit-time linter stands, and the branch the work is on.
 

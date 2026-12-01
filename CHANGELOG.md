@@ -11,6 +11,13 @@ GigaCode support
 - Tested in live Qwen Code 0.29.1 sessions, which GigaCode is forked from: held edits, reads, the record check, and a background agent's dispatch and reply. Not yet run in GigaCode itself.
 - Logs a background agent's reply when it stops, as newer versions run named agents in the background.
 
+Codex support
+- `codex/install` installs Ariadne into Codex CLI from a clone of this repository: links to both skills, the five roles as Codex agent roles (`agents/*.toml`), and hooks merged into `hooks.json` in `$CODEX_HOME` (default `~/.codex`). `--project` installs into one repository's `.codex/`, `--cheap`, `--mid` and `--top` set models, `--uninstall` removes it all and keeps other hooks. Codex runs the hooks once the user trusts them with `/hooks`.
+- `codex/hook` runs the same Python hooks as Claude Code on Codex's hook events: it holds the first `apply_patch` in an area, counts a shell command that names an area file as reading it, reports a record that fails its checks, forgets what was seen after a compaction, and logs `spawn_agent` dispatches and their replies (from SubagentStop) for the progress page.
+- `memory/install --codex` vendors the hook as `.ariadne/bin/codex-hook` and registers it in `.codex/hooks.json`. It does this on its own when the repository already has `.codex/`. The copy run from the clone stands aside where the repository has its own.
+- The skills name Codex's tools and agents where they differ, onboarding writes `AGENTS.md` in Codex, and its cold-start check runs with `codex exec` there.
+- Tested with Codex CLI 0.172.0 driven by a scripted stand-in model: the edit hold, shell reads, the lint report, subagent logging, the repository's own hook and the clone's copy standing aside. Not yet run with a real model.
+
 ## 1.1.0 (2026-12-01)
 
 OpenCode support

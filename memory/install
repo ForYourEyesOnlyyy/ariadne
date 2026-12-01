@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install the Ariadne memory module into a repository. Run once by onboarding; safe to repeat.
 
-Usage: install <repo-root> [--areas DIR] [--opencode] [--gigacode]
+Usage: install <repo-root> [--areas DIR] [--opencode] [--gigacode] [--codex]
 
 Copies the hook and the linter to .ariadne/bin, creates the areas folder with an empty
 index, registers the hook in .claude/settings.json and the linter as git's pre-commit.
@@ -9,6 +9,8 @@ For OpenCode (with --opencode, or when the repository already has .opencode/ or 
 opencode.json) it also adds .opencode/plugins/ariadne-area-hook.js, which runs the same hook.
 For GigaCode (with --gigacode, or when the repository already has .gigacode/ or a GIGACODE.md)
 it copies gigacode/hook to .ariadne/bin/gigacode-hook and registers it in .gigacode/settings.json.
+For Codex (with --codex, or when the repository already has .codex/) it copies codex/hook to
+.ariadne/bin/codex-hook and registers it in .codex/hooks.json.
 It never overwrites an existing index, area file, setting or git hook. Lines it prints
 that start with ACTION or NOTE need a person or the onboarding agent to act on them.
 """
@@ -29,6 +31,9 @@ GIGACODE_HOOKS = {
     "PostToolUse": "^(read_file|write_file|edit|replace|notebook_edit)$",
     "SessionStart": "compact",
 }
+CODEX_HOOK = os.path.join(os.path.dirname(HERE), "codex", "hook")
+CODEX_COMMAND = 'python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/codex-hook" area'
+CODEX_HOOKS = {"PreToolUse": "apply_patch", "PostToolUse": "apply_patch|Bash", "SessionStart": "compact"}
 # Guarded, because git hooks are shared by every worktree and not all have the record.
 PRE_COMMIT = """#!/bin/sh
 lint="$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"
@@ -93,6 +98,36 @@ def install_gigacode(root):
     print("Installed the hook for GigaCode: .ariadne/bin/gigacode-hook, .gigacode/settings.json")
 
 
+def install_codex(root):
+    shutil.copy(CODEX_HOOK, os.path.join(root, ".ariadne", "bin", "codex-hook"))
+    path = os.path.join(root, ".codex", "hooks.json")
+    data = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            text = f.read()
+        try:
+            data = json.loads(text) if text.strip() else {}
+        except ValueError:
+            data = None
+    wanted = {event: [{"matcher": matcher, "hooks": [{"type": "command", "command": CODEX_COMMAND}]}]
+              for event, matcher in CODEX_HOOKS.items()}
+    if not isinstance(data, dict):
+        print("ACTION: .codex/hooks.json is not plain JSON, so it was left alone. Add this to it:\n"
+              + json.dumps({"hooks": wanted}, indent=2))
+        return
+    if "codex-hook" not in json.dumps(data.get("hooks", {})):
+        hooks = data.setdefault("hooks", {})
+        for event, groups in wanted.items():
+            hooks.setdefault(event, []).extend(groups)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+    print("Installed the hook for Codex: .ariadne/bin/codex-hook, .codex/hooks.json")
+    print("NOTE: Codex runs a repository's hooks only in a trusted project, and only after each person "
+          "reviews and trusts them with /hooks.")
+
+
 def main(argv):
     root = os.path.abspath(argv[0])
     areas = argv[argv.index("--areas") + 1].rstrip("/") if "--areas" in argv else "docs/areas"
@@ -144,6 +179,9 @@ def main(argv):
 
     if uses_gigacode(root, argv):
         install_gigacode(root)
+
+    if "--codex" in argv or os.path.isdir(os.path.join(root, ".codex")):
+        install_codex(root)
 
     if git(root, "check-ignore", "-q", ".claude/settings.json")[0] == 0:
         print("NOTE: .claude/settings.json is ignored by git here, so the hook registration stays in "
