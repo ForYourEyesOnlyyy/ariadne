@@ -136,6 +136,8 @@ Each agent file sets its own model, so you pass none. Two exceptions. If `.ariad
 
 In OpenCode the agents are dispatched with the `subagent` tool (`task` in OpenCode 1), the general-purpose agent is `general`, and a `models:` value is OpenCode's `provider/model`. OpenCode 2 runs subagents in the background: dispatch a wave's executors together, then wait until every one has replied before merging.
 
+In GigaCode the agents are dispatched with the `agent` tool, `subagent_type` naming the agent; the general-purpose agent is `general-purpose`, and a `models:` value is a GigaCode model id or `fast`. Do not dispatch with `subagent_type: "fork"`. Newer versions run named agents in the background: wait until every one has replied before merging.
+
 In Codex the agents are dispatched with `spawn_agent` (find it with tool search if it is not among your tools): `agent_type` names the agent, `message` is the dispatch, and a `models:` value goes in `model`. The general-purpose agent is `default`. Do not set `fork_context`. Codex runs agents in the background and lets an agent start no agents of its own: start a wave's executors together, then call `wait_agent` until every one has replied before merging, and `close_agent` each one after its reply. If Codex refuses a dispatch for its limit on open agents, close finished ones and send it again.
 
 Executors reply with a status word (`DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`), at most 15 lines, and the path of their report. Checker, verifier and reviewer write no files; their reply starts `BLOCKER <n>, WARNING <n>, INFO <n>` followed by one line per finding. BLOCKER and WARNING reopen work. INFO goes to the ledger.

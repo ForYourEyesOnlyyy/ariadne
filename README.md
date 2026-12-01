@@ -7,7 +7,7 @@
 
 <h1 align="center">Ariadne</h1>
 
-<p align="center">A plugin for Claude Code, OpenCode and Codex that helps coding agents remember why your code is the way it is.</p>
+<p align="center">A plugin for Claude Code, OpenCode, GigaCode and Codex that helps coding agents remember why your code is the way it is.</p>
 
 ---
 
@@ -26,7 +26,7 @@ The record lives in your repository as plain Markdown files. You can read and ed
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code), [OpenCode](https://opencode.ai) or [Codex CLI](https://github.com/openai/codex), Python 3 and git.
+You need [Claude Code](https://claude.com/claude-code), [OpenCode](https://opencode.ai) , [GigaCode CLI](https://gitverse.ru/docs/ai/ai-assistant-gigacode/gigacode-cli/) or [Codex CLI](https://github.com/openai/codex), Python 3 and git.
 
 ### Claude Code
 
@@ -59,6 +59,35 @@ python3 ~/ariadne/opencode/install --cheap anthropic/claude-haiku-5-5 --mid anth
 ```
 
 Without these options, every helper uses your session's model.
+
+### GigaCode
+
+Clone this repository somewhere it can stay, then run its installer:
+
+```
+git clone https://github.com/ForYourEyesOnlyyy/ariadne ~/ariadne
+python3 ~/ariadne/gigacode/install
+```
+
+The installer adds three things to `~/.gigacode`: links to the two skills, the five helper agents, and hooks in `settings.json` that run Ariadne's hook scripts. It keeps everything else in that file. Restart GigaCode to load them. To update Ariadne later, run `git pull` in the clone.
+
+Some GigaCode versions keep hooks off by default. If the installer says so, turn them on in `~/.gigacode/settings.json`:
+
+```json
+{ "hooksConfig": { "enabled": true } }
+```
+
+Without hooks the skills still work, but nothing holds an edit until the agent has read the area's decisions.
+
+Add `--project <repo>` to install into one repository's `.gigacode/` folder instead. The scout uses GigaCode's `fast` model and the other helpers your session's model. To choose others, pass model ids:
+
+```
+python3 ~/ariadne/gigacode/install --cheap <model> --mid <model>
+```
+
+A repository set up for GigaCode registers the hook in its own `.gigacode/settings.json`. GigaCode runs project hooks only in a folder you trust, and newer versions ask you to approve them once.
+
+Ariadne's GigaCode support was built from GigaCode's documentation and the Qwen Code source it is based on, and tested in live Qwen Code 0.29.1 sessions. It has not yet run in GigaCode itself.
 
 ### Codex
 
@@ -98,7 +127,7 @@ Claude then works through these steps with you.
 
 1. **Finds your documents.** Claude looks for specs, design docs, ADRs, plans and READMEs on your main branch. It tells you what it found before it reads any of them.
 2. **Proposes areas.** Claude splits your code into areas, such as `storage`, `auth` or `cli`, usually four to twelve. **You review the list.** Change names, merge areas or move folders until it looks right to you.
-3. **Installs the pieces.** Claude creates `docs/areas/`, adds the hook to `.claude/settings.json` (and to `.opencode/plugins/` in OpenCode, `.codex/hooks.json` in Codex), and adds a check to git that runs when you commit. Claude commits this setup as its own commit.
+3. **Installs the pieces.** Claude creates `docs/areas/`, adds the hook to `.claude/settings.json` (and to `.opencode/plugins/` in OpenCode, `.gigacode/settings.json` in GigaCode, `.codex/hooks.json` in Codex), and adds a check to git that runs when you commit. Claude commits this setup as its own commit.
 4. **Pulls decisions out of your documents.** For each area, Claude reads the documents and drafts short entries. It only writes down a decision when a document gives the reason. It never guesses a reason from the code.
 5. **Shows you the entries.** You get one line per entry and a few questions about decisions with no written reason. **You approve, edit or reject each one.** Only what you approve goes into the record.
 6. **Adds a rule to `CLAUDE.md` or `AGENTS.md`.** Any agent in the repo now knows to read the record before it changes code.
@@ -198,7 +227,7 @@ Ariadne uses five helper roles. Each one has a default model:
 | Verifier | Checks a wave against the plan | Same as your session |
 | Reviewer | Reviews risky changes and the final branch | Same as your session |
 
-The verifier and reviewer use whatever model you picked for your session, so switching to a stronger model makes the reviews stronger too. Use the `models:` block to override any role in one repository. In OpenCode, write those models as `provider/model`, for example `verifier: anthropic/claude-opus-5-5`. In Codex, write a Codex model name.
+The verifier and reviewer use whatever model you picked for your session, so switching to a stronger model makes the reviews stronger too. Use the `models:` block to override any role in one repository. In OpenCode, write those models as `provider/model`, for example `verifier: anthropic/claude-opus-5-5`. In GigaCode, write a model id or `fast`. In Codex, write a Codex model name.
 
 ## Turning things off
 
@@ -207,7 +236,7 @@ The verifier and reviewer use whatever model you picked for your session, so swi
 | The progress page | Add `watch: off` to `.ariadne/config.yaml` |
 | The check at commit time | Delete `.git/hooks/pre-commit`, or remove the Ariadne line from it. If you use the pre-commit framework, remove the `ariadne-area-lint` entry from `.pre-commit-config.yaml` |
 | Ariadne for one repository | Move or delete `docs/areas/INDEX.md`. Without it, the hook does nothing and the pipeline skips reading and writing the record |
-| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code. In OpenCode, run `python3 ~/ariadne/opencode/install --uninstall`. In Codex, run `python3 ~/ariadne/codex/install --uninstall` |
+| Ariadne everywhere | Disable or uninstall the plugin from `/plugin` in Claude Code. In OpenCode, run `python3 ~/ariadne/opencode/install --uninstall`. In GigaCode, run `python3 ~/ariadne/gigacode/install --uninstall`. In Codex, run `python3 ~/ariadne/codex/install --uninstall` |
 
 The hook has no switch of its own. It runs wherever the plugin is installed and the repository has a record.
 
@@ -219,6 +248,7 @@ The hook has no switch of its own. It runs wherever the plugin is installed and 
 | `skills/ariadne-onboard/` | The onboarding skill |
 | `memory/` | What onboarding installs into your repository: the hook, the checker and the templates |
 | `opencode/` | The OpenCode plugin and its installer |
+| `gigacode/` | The GigaCode hook script and its installer |
 | `codex/` | The Codex hook script and its installer |
 | `agents/` | The five helper roles |
 | `docs/design.md` | The full design and the reasons behind it |

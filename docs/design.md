@@ -349,6 +349,7 @@ skills/ariadne-onboard/            SKILL.md, distil brief
 memory/                            the hook, the linter, the installer and templates, copied into a repository by onboarding
 agents/                            thin named agents per role
 opencode/                          the OpenCode plugin (ariadne.js) and its installer
+gigacode/                          the GigaCode hook script and its installer
 codex/                             the Codex hook script and its installer
 tests/                             tests for the scripts and the skill files' size limits
 plugin manifest, README, CHANGELOG
@@ -361,6 +362,12 @@ Onboarding copies the memory module and the hook registration into the target re
 OpenCode runs the same skills, prompts and Python hooks. Two pieces adapt them. `opencode/install` links the skills into OpenCode's config folder and rewrites `agents/*.md` into OpenCode's agent format, with `edit: deny` for the roles that write nothing. `opencode/ariadne.js` is an OpenCode plugin that turns OpenCode's tool events into the Claude Code hook events `area-hook` and `progress-hook` already read, so the hook logic exists once. A hold becomes an error thrown from the before-hook, which OpenCode shows to the model as the reason the call failed. OpenCode 2 runs subagents in the background, so the plugin logs a role's reply when the child session goes idle.
 
 The same plugin file serves as the repository's own copy, `.opencode/plugins/ariadne-area-hook.js`. It finds `area-hook` next to itself when loaded from a clone and in `.ariadne/bin` when vendored, and the clone's copy stands aside for a vendored one, as the Claude Code plugin's hook does for `.claude/settings.json`.
+
+### GigaCode
+
+GigaCode CLI, a fork of Qwen Code, also runs the same skills, prompts and Python hooks. Its hooks are command hooks in Claude Code's shape, configured in `settings.json`, so no plugin is needed: `gigacode/hook` is a short script that renames GigaCode's tools (`write_file`, `edit`, `read_file`, `agent`) and arguments to Claude Code's before it runs `area-hook` or `progress-hook`. A hold stays exit code 2. A report after an edit is returned as `additionalContext`, because exit code 2 after a tool can mark a finished edit as failed. `gigacode/install` links the skills into `~/.gigacode`, rewrites `agents/*.md` into GigaCode's agent format with GigaCode's read-only tools for the roles that write nothing, and merges the hooks into `settings.json`, keeping everything else there.
+
+`memory/install --gigacode` copies the same script to `.ariadne/bin/gigacode-hook` and registers it in the repository's `.gigacode/settings.json`. The clone's copy stands aside where that registration exists.
 
 ### Codex
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+GigaCode support
+- `gigacode/install` installs Ariadne into GigaCode CLI from a clone of this repository: links to both skills, the five roles as GigaCode agents, and hooks merged into `~/.gigacode/settings.json`. `--project` installs into one repository, `--cheap`, `--mid` and `--top` set models (the scout defaults to GigaCode's `fast` model), `--uninstall` removes it all and leaves the rest of `settings.json` as it was.
+- `gigacode/hook` runs the same Python hooks as Claude Code on GigaCode's hook events: it holds the first edit in an area, counts reads of the record, reports a record that fails its checks, forgets what was seen after a compaction, and logs subagent dispatches and replies for the progress page.
+- Read-only roles get only GigaCode's reading tools and the shell.
+- `memory/install --gigacode` vendors the hook as `.ariadne/bin/gigacode-hook` and registers it in `.gigacode/settings.json`. It does this on its own when the repository already has `.gigacode/` or `GIGACODE.md`. The copy run from the clone stands aside where the repository has its own.
+- The skills name GigaCode's tools and agents where they differ.
+- Tested in live Qwen Code 0.29.1 sessions, which GigaCode is forked from: held edits, reads, the record check, and a background agent's dispatch and reply. Not yet run in GigaCode itself.
+- Logs a background agent's reply when it stops, as newer versions run named agents in the background.
+
 Codex support
 - `codex/install` installs Ariadne into Codex CLI from a clone of this repository: links to both skills, the five roles as Codex agent roles (`agents/*.toml`), and hooks merged into `hooks.json` in `$CODEX_HOME` (default `~/.codex`). `--project` installs into one repository's `.codex/`, `--cheap`, `--mid` and `--top` set models, `--uninstall` removes it all and keeps other hooks. Codex runs the hooks once the user trusts them with `/hooks`.
 - `codex/hook` runs the same Python hooks as Claude Code on Codex's hook events: it holds the first `apply_patch` in an area, counts a shell command that names an area file as reading it, reports a record that fails its checks, forgets what was seen after a compaction, and logs `spawn_agent` dispatches and their replies (from SubagentStop) for the progress page.
