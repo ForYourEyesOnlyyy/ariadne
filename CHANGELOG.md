@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-01)
 
 OpenCode support
 - `opencode/install` installs Ariadne into OpenCode from a clone of this repository: links to both skills, the five roles as OpenCode agents, and a plugin. `--project` installs into one repository, `--cheap` and `--mid` set models for the cheaper roles, `--uninstall` removes it all.
