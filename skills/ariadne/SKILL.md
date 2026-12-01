@@ -110,7 +110,7 @@ You build it yourself. No note, no agents; the run folder holds only the ledger.
 3. Run the project's checks: tests, lint, types, whatever it uses.
 4. Record (below).
 5. Commit the code and any record change together, following the project's branch conventions. Do not push or merge unless asked.
-6. Append the run log line (below) and report: what changed, which checks ran with their results, and what was recorded.
+6. Append the run log line (below) and report: what changed, which checks ran with their results, and the record proposal.
 
 ## Full mode
 
@@ -134,12 +134,24 @@ Steps 4 and 5 repeat per wave, and a wave's verification gates the next wave.
 
 Skip this when the repository has no record.
 
-Record a decision only when it is hard to reverse, would surprise a reader without context, and came from a real trade-off. Most changes record nothing. That is correct, and you say "Recorded: nothing" in the report.
+Nobody else will keep the record current, so at the end of every run you propose its updates yourself. Do two checks:
 
-- **Full mode:** write the entries the user approved with the note. A decision made mid-flight (a `Ruling:` in the ledger) that passes the gate is proposed to the user first.
-- **The brief's answer:** when the user picked the Instead of, or changed the approach for a reason of design, that choice is a candidate entry. Put it to the gate above, and propose it if it passes.
-- **Quick mode:** an agreed override is recorded as its option described. Any other entry is proposed in the final report with its exact text and written when the user approves.
-- **Nobody answering:** write nothing new into the record. List the proposed entries in the final report.
+1. **Stale entries.** Read the In force entries of every area the change touched, and the entries named in the brief. Find any entry the change now contradicts, narrows or moves away from, for example a rule now enforced in another place. Propose its change by one of the three ways in the record's `README.md`.
+2. **New decisions.** A decision gets an entry when it is hard to reverse, would surprise a reader without context, and came from a real trade-off. Look for candidates in these places: what the user chose in answer to the brief, `Ruling:` lines in the ledger, and a bug that came from breaking an unwritten rule. Such a bug shows that the rule surprises readers, so propose the rule.
+
+End the report with the proposal, each item numbered with its exact text:
+
+    Record: 2 updates proposed
+    1. New clients-12: rate limits are checked only in the shared middleware (text below)
+    2. Narrow api-4: What now names the middleware, not each handler (text below)
+    Write them? "yes" writes all, or name the numbers.
+
+When both checks find nothing, say which entries you checked: `Record: nothing to change (checked api-4, api-7)`.
+
+- **Full mode:** the entries approved with the note are written without asking again. Anything the two checks add is proposed as above.
+- **Quick mode:** an agreed override is written as its option described. Everything else is proposed as above.
+- **On "yes":** write the entries, run the linter, and commit them as their own commit following the project's conventions.
+- **Nobody answering:** write nothing new into the record. The proposal stays in the final report.
 
 Write entries as the record's `README.md` says, including its three ways of changing an existing entry. Nothing is deleted. The hook runs the linter after each edit to the record and tells you what to fix.
 
@@ -209,3 +221,4 @@ Stop and correct course if you notice any of these:
 - quick mode continuing after the change outgrew it
 - an entry written that the user never saw
 - work declared finished before Record
+- `Record: nothing to change` without naming the entries checked
