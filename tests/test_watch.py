@@ -134,6 +134,90 @@ class HookTest(RunCase):
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
         self.assertFalse(os.path.exists(os.path.join(folder, "events.jsonl")))
 
+    def launch(self, role, lines, agent):
+        """A dispatch that Claude Code runs in the background: the Agent call returns at once."""
+        self.n += 1
+        prompt = "\n".join([os.path.join(PROMPTS, role + ".md")] + lines)
+        event = {"tool_name": "Agent", "cwd": self.root, "tool_input": {"prompt": prompt},
+                 "tool_use_id": "call{}".format(self.n)}
+        self.run_hook(dict(event, hook_event_name="PreToolUse"))
+        self.run_hook(dict(event, hook_event_name="PostToolUse",
+                           tool_response={"status": "async_launched", "agentId": agent,
+                                          "description": "T", "prompt": prompt,
+                                          "outputFile": "/tmp/out"}))
+
+    def stop(self, agent, message):
+        self.run_hook({"hook_event_name": "SubagentStop", "cwd": self.root, "stop_hook_active": False,
+                       "agent_id": agent, "agent_type": "ariadne:ariadne-executor",
+                       "last_assistant_message": message})
+
+    def hand_back(self, agent, message):
+        self.run_hook({"hook_event_name": "PostToolUse", "cwd": self.root, "tool_name": "SubagentHandback",
+                       "agent_id": agent, "tool_input": {"message": message}})
+
+    def test_a_background_agent_is_running_until_it_stops(self):
+        folder = self.open_run()
+        with open(os.path.join(folder, "note.md"), "w") as f:
+            f.write(NOTE)
+        note = "note: {}/note.md".format(folder)
+        self.launch("executor", [note, "task: T1"], "a1")
+        self.launch("executor", [note, "task: T2"], "a2")
+        self.assertEqual([e["event"] for e in self.events()], ["dispatch", "launch", "dispatch", "launch"])
+        w1 = self.run_state()["waves"][0]
+        self.assertEqual([t["status"] for t in w1["tasks"]], ["running", "running"])
+        self.assertEqual([t["end"] for t in w1["tasks"]], [None, None])
+        self.assertEqual(len(self.run_state()["running"]), 2)
+
+        self.stop("agent-a2", "DONE_WITH_CONCERNS\nsee report")
+        reply = self.events()[-1]
+        self.assertEqual((reply["event"], reply["id"], reply["role"], reply["task"], reply["status"]),
+                         ("reply", "call2", "executor", "T2", "DONE_WITH_CONCERNS"))
+        w1 = self.run_state()["waves"][0]
+        self.assertEqual([t["status"] for t in w1["tasks"]], ["running", "concerns"])
+        self.assertIsNotNone(w1["tasks"][1]["end"])
+
+        self.stop("a2", "DONE")
+        self.stop("a1", "DONE")
+        self.assertEqual([e["event"] for e in self.events()].count("reply"), 2)
+        self.assertEqual([t["status"] for t in self.run_state()["waves"][0]["tasks"]], ["done", "concerns"])
+        self.assertEqual(self.run_state()["running"], [])
+
+    def test_a_stop_for_an_agent_the_run_did_not_launch_is_ignored(self):
+        folder = self.open_run()
+        self.dispatch("scout", ["question: where is auth"], reply="DONE")
+        before = self.events()
+        self.stop("someone-else", "DONE")
+        self.hand_back("someone-else", "BLOCKED")
+        self.assertEqual(len(self.events()), len(before) + 1)
+        self.assertEqual(self.events()[-1]["event"], "handback")
+        self.assertEqual(len(self.run_state()["agents"]), 1)
+
+    def test_a_handed_back_report_gives_the_status_of_a_background_agent(self):
+        folder = self.open_run()
+        note = "note: {}/note.md".format(folder)
+        self.launch("verifier", [note, "wave: 1"], "v1")
+        self.hand_back("v1", "BLOCKER 1, WARNING 2, INFO 0\nB: A-1 not met")
+        self.stop("v1", "Report handed back.")
+        reply = self.events()[-1]
+        self.assertEqual((reply["event"], reply["blocker"], reply["warning"]), ("reply", 1, 2))
+
+    def test_a_handed_back_report_gives_the_status_of_a_foreground_agent(self):
+        folder = self.open_run()
+        self.open_run("other")
+        os.utime(os.path.join(folder, "ledger.md"), (1, 1))
+        note = "note: {}/note.md".format(folder)
+        self.n += 1
+        prompt = "\n".join([os.path.join(PROMPTS, "executor.md"), note, "task: T1"])
+        event = {"tool_name": "Agent", "cwd": self.root, "tool_input": {"prompt": prompt}, "tool_use_id": "fg"}
+        self.run_hook(dict(event, hook_event_name="PreToolUse"))
+        self.hand_back("f1", "BLOCKED\nReport: `{}/T1-report.md`".format(folder))
+        self.run_hook(dict(event, hook_event_name="PostToolUse",
+                           tool_response={"status": "completed", "agentId": "f1",
+                                          "content": [{"type": "text", "text": "Report handed back."}]}))
+        reply = self.events()[-1]
+        self.assertEqual((reply["event"], reply["id"], reply["status"]), ("reply", "fg", "BLOCKED"))
+        self.assertFalse(os.path.exists(self.path(".ariadne", "work", "other", "events.jsonl")))
+
     def test_reply_text_is_found_in_any_result_shape(self):
         self.assertEqual(hook.reply_text("DONE"), "DONE")
         self.assertEqual(hook.reply_text([{"type": "text", "text": "DONE"}]), "DONE")
@@ -309,6 +393,11 @@ class PluginTest(unittest.TestCase):
         for event in ("PreToolUse", "PostToolUse"):
             group = next(g for g in hooks[event] if "Agent" in g["matcher"].split("|"))
             self.assertIn("scripts/progress-hook", group["hooks"][0]["command"])
+        post = next(g for g in hooks["PostToolUse"] if "Agent" in g["matcher"].split("|"))
+        self.assertIn("SubagentHandback", post["matcher"].split("|"))
+        stop = hooks["SubagentStop"][0]
+        self.assertNotIn("matcher", stop)
+        self.assertIn("scripts/progress-hook", stop["hooks"][0]["command"])
 
 
 class LaunchTest(RunCase):
