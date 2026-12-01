@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Install the Ariadne memory module into a repository. Run once by onboarding; safe to repeat.
 
-Usage: install <repo-root> [--areas DIR]
+Usage: install <repo-root> [--areas DIR] [--opencode]
 
 Copies the hook and the linter to .ariadne/bin, creates the areas folder with an empty
 index, registers the hook in .claude/settings.json and the linter as git's pre-commit.
+For OpenCode (with --opencode, or when the repository already has .opencode/ or an
+opencode.json) it also adds .opencode/plugins/ariadne-area-hook.js, which runs the same hook.
 It never overwrites an existing index, area file, setting or git hook. Lines it prints
 that start with ACTION or NOTE need a person or the onboarding agent to act on them.
 """
@@ -17,6 +19,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+OPENCODE_PLUGIN = os.path.join(os.path.dirname(HERE), "opencode", "ariadne.js")
 # Guarded, because git hooks are shared by every worktree and not all have the record.
 PRE_COMMIT = """#!/bin/sh
 lint="$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"
@@ -38,6 +41,13 @@ FRAMEWORK_SNIPPET = """\
 def git(root, *args):
     p = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
     return p.returncode, p.stdout.strip()
+
+
+def uses_opencode(root, argv):
+    if "--opencode" in argv:
+        return True
+    return any(os.path.exists(os.path.join(root, name))
+               for name in (".opencode", "opencode.json", "opencode.jsonc"))
 
 
 def main(argv):
@@ -82,6 +92,12 @@ def main(argv):
             f.write("\n")
 
     print("Installed the memory module: .ariadne/bin, {}/, .claude/settings.json".format(areas))
+
+    if uses_opencode(root, argv):
+        plugins = os.path.join(root, ".opencode", "plugins")
+        os.makedirs(plugins, exist_ok=True)
+        shutil.copy(OPENCODE_PLUGIN, os.path.join(plugins, "ariadne-area-hook.js"))
+        print("Installed the hook for OpenCode: .opencode/plugins/ariadne-area-hook.js")
 
     if git(root, "check-ignore", "-q", ".claude/settings.json")[0] == 0:
         print("NOTE: .claude/settings.json is ignored by git here, so the hook registration stays in "

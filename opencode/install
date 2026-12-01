@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Install Ariadne into OpenCode from this checkout. Safe to repeat.
+
+Usage: install [--project <repo>] [--config-dir DIR] [--cheap MODEL] [--mid MODEL] [--top MODEL]
+       install --uninstall [--project <repo>] [--config-dir DIR]
+
+By default it installs for the current user, into OpenCode's global config folder
+($OPENCODE_CONFIG_DIR, else $XDG_CONFIG_HOME/opencode, else ~/.config/opencode). With
+--project it installs into <repo>/.opencode instead, for that repository only.
+
+It writes three things there, all pointing back at this checkout, so a `git pull` here
+updates Ariadne everywhere it is installed:
+  skills/ariadne, skills/ariadne-onboard   links to the two skills
+  agents/ariadne-<role>.md                 the five roles, in OpenCode's agent format
+  plugins/ariadne.js                       a one-line plugin that loads opencode/ariadne.js
+
+MODEL is OpenCode's `provider/model` form, for example anthropic/claude-haiku-5-5. Roles
+on a tier with no model given use the session's model.
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CHECKOUT = os.path.dirname(HERE)
+SKILLS = ("ariadne", "ariadne-onboard")
+ROLES = ("scout", "executor", "checker", "verifier", "reviewer")
+# Claude Code's model names in agents/*.md, by tier.
+TIERS = {"haiku": "cheap", "sonnet": "mid", "inherit": "top"}
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+
+
+def config_dir(argv):
+    if "--config-dir" in argv:
+        return os.path.abspath(argv[argv.index("--config-dir") + 1])
+    if "--project" in argv:
+        return os.path.join(os.path.abspath(argv[argv.index("--project") + 1]), ".opencode")
+    if os.environ.get("OPENCODE_CONFIG_DIR"):
+        return os.path.abspath(os.environ["OPENCODE_CONFIG_DIR"])
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "opencode")
+
+
+def option(argv, name):
+    flag = "--" + name
+    return argv[argv.index(flag) + 1] if flag in argv else None
+
+
+def parse_agent(path):
+    """The frontmatter fields and body of a Claude Code agent file."""
+    with open(path) as f:
+        text = f.read()
+    m = re.match(r"---\n(.*?)\n---\n(.*)", text, re.S)
+    if not m:
+        raise ValueError("{} has no frontmatter".format(path))
+    fields = {}
+    for line in m.group(1).splitlines():
+        key, _, value = line.partition(":")
+        fields[key.strip()] = value.strip()
+    return fields, m.group(2).lstrip("\n")
+
+
+def opencode_agent(path, models):
+    """A Claude Code agent file rewritten in OpenCode's agent format.
+
+    The frontmatter uses OpenCode 1's fields, which OpenCode 2 also reads.
+    """
+    fields, body = parse_agent(path)
+    lines = ["---", "description: {}".format(fields["description"]), "mode: subagent"]
+    model = models.get(TIERS.get(fields.get("model", "inherit"), "top"))
+    if model:
+        lines.append("model: {}".format(model))
+    tools = fields.get("tools")
+    if tools is not None and not any(t.strip() in EDIT_TOOLS for t in tools.split(",")):
+        lines += ["permission:", "  edit: deny"]
+    lines.append("---")
+    return "\n".join(lines) + "\n\n" + body
+
+
+def link(target, source):
+    """Point `target` at `source`. Returns a note when something else is already there."""
+    if os.path.islink(target):
+        if os.path.realpath(target) == os.path.realpath(source):
+            return None
+        os.remove(target)
+    elif os.path.exists(target):
+        return "NOTE: {} already exists and is not a link; left it alone.".format(target)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    os.symlink(source, target, target_is_directory=True)
+    return None
+
+
+def plugin_shim():
+    url = Path(HERE, "ariadne.js").as_uri()
+    return ("// Loads Ariadne from its checkout. Written by {}; rerun it to update.\n"
+            "export {{ default }} from {}\n").format(os.path.join(HERE, "install"), '"' + url + '"')
+
+
+def install(target, models):
+    notes = []
+    for name in SKILLS:
+        note = link(os.path.join(target, "skills", name), os.path.join(CHECKOUT, "skills", name))
+        if note:
+            notes.append(note)
+
+    agents = os.path.join(target, "agents")
+    os.makedirs(agents, exist_ok=True)
+    for role in ROLES:
+        name = "ariadne-{}.md".format(role)
+        with open(os.path.join(agents, name), "w") as f:
+            f.write(opencode_agent(os.path.join(CHECKOUT, "agents", name), models))
+
+    plugins = os.path.join(target, "plugins")
+    os.makedirs(plugins, exist_ok=True)
+    with open(os.path.join(plugins, "ariadne.js"), "w") as f:
+        f.write(plugin_shim())
+
+    print("Installed Ariadne for OpenCode in {}: skills, agents/ariadne-*.md, plugins/ariadne.js".format(target))
+    for note in notes:
+        print(note)
+    print("Restart OpenCode to load it.")
+    return 0
+
+
+def uninstall(target):
+    for name in SKILLS:
+        path = os.path.join(target, "skills", name)
+        if os.path.islink(path) and os.path.realpath(path) == os.path.realpath(os.path.join(CHECKOUT, "skills", name)):
+            os.remove(path)
+    for role in ROLES:
+        path = os.path.join(target, "agents", "ariadne-{}.md".format(role))
+        if os.path.exists(path):
+            os.remove(path)
+    shim = os.path.join(target, "plugins", "ariadne.js")
+    if os.path.exists(shim):
+        with open(shim) as f:
+            ours = "Loads Ariadne from its checkout" in f.read()
+        if ours:
+            os.remove(shim)
+    print("Removed Ariadne from {}.".format(target))
+    return 0
+
+
+def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        return 0
+    target = config_dir(argv)
+    if "--uninstall" in argv:
+        return uninstall(target)
+    models = {tier: option(argv, tier) for tier in ("cheap", "mid", "top")}
+    for tier, model in models.items():
+        if model and "/" not in model:
+            sys.exit("--{} takes OpenCode's provider/model form, for example anthropic/{}".format(tier, model))
+    return install(target, models)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
