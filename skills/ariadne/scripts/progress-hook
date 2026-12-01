@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Claude Code hook: log the pipeline's agent dispatches for the progress page.
 
-Registered by the plugin for PreToolUse and PostToolUse on the Agent tool. A dispatch
-whose first line is the path of an Ariadne role prompt (`.../prompts/<role>.md`) is
-appended to `.ariadne/work/<slug>/events.jsonl`; its reply is appended when it returns.
-Every other dispatch is ignored. The hook prints nothing and never blocks: any failure
-exits 0 and the run goes on without the log.
+Registered by the plugin for PreToolUse and PostToolUse on the Agent tool, PostToolUse on
+SubagentHandback, and SubagentStop. A dispatch whose first line is the path of an Ariadne
+role prompt (`.../prompts/<role>.md`) is appended to `.ariadne/work/<slug>/events.jsonl`;
+its reply is appended when the agent finishes. Every other dispatch is ignored.
+
+A foreground agent finishes when its Agent call returns. A background agent's Agent call
+returns at once with `status: async_launched` and the agent's id; that is logged as a
+`launch`, and the reply is logged when SubagentStop fires for that id. An agent that hands
+its report back with SubagentHandback (auto mode) has its status read from that report.
+
+The hook prints nothing and never blocks: any failure exits 0 and the run goes on without
+the log.
 """
 
 import json
@@ -19,6 +26,7 @@ ROLE_LINE = re.compile(r"prompts/(" + "|".join(ROLES) + r")\.md\s*$")
 FIELD = re.compile(r"(?:^|\s)(note|task|wave|lens|findings|recheck|report|package|workdir|previous|question):\s*(\S+)")
 WORK = re.compile(r"(.*?[/\\]\.ariadne[/\\]work[/\\])([^/\\]+)")
 STATUS = re.compile(r"\b(DONE_WITH_CONCERNS|DONE|BLOCKED|NEEDS_CONTEXT)\b")
+RUN_PATH = re.compile(r"\S*[/\\]\.ariadne[/\\]work[/\\][^/\\\s`'\"]+")
 COUNTS = re.compile(r"BLOCKER\s+(\d+),\s*WARNING\s+(\d+),\s*INFO\s+(\d+)")
 
 
@@ -65,6 +73,40 @@ def parse_reply(text):
     return out
 
 
+def agent_key(agent_id):
+    """Agent ids arrive as `a1b2` in a tool result and sometimes as `agent-a1b2` elsewhere."""
+    text = str(agent_id or "")
+    return text[len("agent-"):] if text.startswith("agent-") else text
+
+
+def run_folders(root):
+    base = os.path.join(root, ".ariadne", "work")
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return []
+    return [os.path.join(base, n) for n in names if os.path.isfile(os.path.join(base, n, "events.jsonl"))]
+
+
+def read_events(folder):
+    out = []
+    try:
+        with open(os.path.join(folder, "events.jsonl")) as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def append(folder, record):
+    with open(os.path.join(folder, "events.jsonl"), "a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
 def work_dir(root, fields):
     """The run folder named in the dispatch, else the run whose ledger changed last."""
     for value in fields.values():
@@ -88,8 +130,67 @@ def work_dir(root, fields):
     return best
 
 
+def handback(event, root):
+    """A subagent handed its report back: keep its status for when the agent's reply is logged."""
+    key = agent_key(event.get("agent_id"))
+    message = str((event.get("tool_input") or {}).get("message") or "")
+    if not key or not message:
+        return
+    folders = [f for f in run_folders(root)
+               if any(e.get("agent") == key for e in read_events(f))]
+    named = {str(i): p.strip("`'\"),.;:()") for i, p in enumerate(RUN_PATH.findall(message))}
+    folder = folders[0] if folders else work_dir(root, named)
+    if not folder or not os.path.isdir(folder):
+        return
+    record = {"t": now(), "event": "handback", "agent": key}
+    record.update(parse_reply(message))
+    append(folder, record)
+
+
+def handback_status(events, key):
+    found = {}
+    for e in events:
+        if e.get("event") == "handback" and e.get("agent") == key:
+            found = {k: e[k] for k in ("status", "blocker", "warning", "info") if k in e}
+    return found
+
+
+def subagent_stop(event, root):
+    """A background agent finished: log the reply of the dispatch that launched it."""
+    key = agent_key(event.get("agent_id"))
+    if not key:
+        return
+    for folder in run_folders(root):
+        events = read_events(folder)
+        launch = next((e for e in events if e.get("event") == "launch" and e.get("agent") == key), None)
+        if launch is None:
+            continue
+        call = launch.get("id")
+        if any(e.get("event") == "reply" and e.get("id") == call for e in events):
+            return
+        dispatch = next((e for e in events if e.get("event") == "dispatch" and e.get("id") == call), launch)
+        record = {"t": now(), "id": call or "", "role": dispatch.get("role")}
+        for k in ("task", "wave", "lens", "fix", "recheck"):
+            if k in dispatch:
+                record[k] = dispatch[k]
+        record["event"] = "reply"
+        record["agent"] = key
+        record.update(parse_reply(str(event.get("last_assistant_message") or "")))
+        record.update(handback_status(events, key))
+        append(folder, record)
+        return
+
+
 def main():
     event = json.load(sys.stdin)
+    kind = event.get("hook_event_name")
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
+    if kind == "SubagentStop":
+        subagent_stop(event, root)
+        return
+    if event.get("tool_name") == "SubagentHandback" and kind == "PostToolUse":
+        handback(event, root)
+        return
     if event.get("tool_name") not in ("Agent", "Task"):
         return
     tool_input = event.get("tool_input") or {}
@@ -97,7 +198,6 @@ def main():
     if not parsed:
         return
     role, fields = parsed
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
     folder = work_dir(root, fields)
     if not folder or not os.path.isdir(folder):
         return
@@ -115,16 +215,26 @@ def main():
         record["fix"] = True
     if "recheck" in fields or "previous" in fields:
         record["recheck"] = True
-    kind = event.get("hook_event_name")
     if kind == "PreToolUse":
         record["event"] = "dispatch"
     elif kind == "PostToolUse":
-        record["event"] = "reply"
-        record.update(parse_reply(reply_text(event.get("tool_response"))))
+        response = event.get("tool_response")
+        result = response if isinstance(response, dict) else {}
+        key = agent_key(result.get("agentId"))
+        if result.get("status") == "async_launched":
+            # The agent now runs in the background; its reply comes with SubagentStop.
+            record["event"] = "launch"
+            record["agent"] = key
+        else:
+            record["event"] = "reply"
+            if key:
+                record["agent"] = key
+            record.update(parse_reply(reply_text(response)))
+            if key:
+                record.update(handback_status(read_events(folder), key))
     else:
         return
-    with open(os.path.join(folder, "events.jsonl"), "a") as f:
-        f.write(json.dumps(record) + "\n")
+    append(folder, record)
 
 
 if __name__ == "__main__":

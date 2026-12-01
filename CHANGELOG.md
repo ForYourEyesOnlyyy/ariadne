@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+Progress page
+- A part built by a background agent no longer shows as built the moment it is dispatched. Claude Code returns a background Agent call as soon as the agent starts, and the hook took that return for the reply, so every task in a wave read "Built" after a few seconds and its time stayed near 0:00. The hook now logs that return as a launch and writes the reply when SubagentStop fires for the agent, so status and durations follow the agent's real finish. The plugin registers the hook on SubagentStop.
+- An agent that hands its report back with SubagentHandback, as in auto mode, has its status and finding counts read from that report instead of from its closing words.
+
 ## 1.0.0 (2026-11-30)
 
 First official release.
