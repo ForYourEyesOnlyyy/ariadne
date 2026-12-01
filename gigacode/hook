@@ -27,12 +27,15 @@ so the entries are never shown twice. Any failure lets the tool call through.
 
 import json
 import os
+import re
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECKOUT = os.path.dirname(HERE) if os.path.exists(os.path.join(HERE, "..", "memory", "area-hook")) else None
 VENDORED = os.path.join(".ariadne", "bin", "gigacode-hook")
+# What the agent tool returns when it starts the agent in the background (Qwen Code 0.29).
+LAUNCHED = re.compile(r"Background agent launched.*?task_id:\s*(\S+)", re.S)
 
 TOOLS = {
     "write_file": "Write", "edit": "Edit", "replace": "Edit", "notebook_edit": "NotebookEdit",
@@ -73,7 +76,13 @@ def translate(event):
     event["tool_input"] = tool_input
     response = event.get("tool_response")
     if isinstance(response, dict) and "llmContent" in response:
-        event["tool_response"] = {"content": response.get("llmContent") or response.get("returnDisplay")}
+        content = response.get("llmContent") or response.get("returnDisplay")
+        launched = LAUNCHED.search(content) if isinstance(content, str) else None
+        if launched and event["tool_name"] == "Agent":
+            # Its reply comes with SubagentStop, whose agent_id is this task_id.
+            event["tool_response"] = {"status": "async_launched", "agentId": launched.group(1)}
+        else:
+            event["tool_response"] = {"content": content}
     return event
 
 

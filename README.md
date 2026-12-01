@@ -85,7 +85,9 @@ Add `--project <repo>` to install into one repository's `.gigacode/` folder inst
 python3 ~/ariadne/gigacode/install --cheap <model> --mid <model>
 ```
 
-Ariadne's GigaCode support was built from GigaCode's documentation and the Qwen Code source it is based on. It has not yet run in a live GigaCode session.
+A repository set up for GigaCode registers the hook in its own `.gigacode/settings.json`. GigaCode runs project hooks only in a folder you trust, and newer versions ask you to approve them once.
+
+Ariadne's GigaCode support was built from GigaCode's documentation and the Qwen Code source it is based on, and tested in live Qwen Code 0.29.1 sessions. It has not yet run in GigaCode itself.
 
 ## Set up a repository
 

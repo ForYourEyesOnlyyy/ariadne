@@ -93,6 +93,7 @@ def hook_groups():
         "PreToolUse": [group(EDITS, "area"), group(AGENTS, "progress")],
         "PostToolUse": [group(FILES, "area"), group(AGENTS, "progress")],
         "SessionStart": [group("compact", "area")],
+        "SubagentStop": [group("", "progress")],
     }
 
 

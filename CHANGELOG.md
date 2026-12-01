@@ -8,7 +8,8 @@ GigaCode support
 - Read-only roles get only GigaCode's reading tools and the shell.
 - `memory/install --gigacode` vendors the hook as `.ariadne/bin/gigacode-hook` and registers it in `.gigacode/settings.json`. It does this on its own when the repository already has `.gigacode/` or `GIGACODE.md`. The copy run from the clone stands aside where the repository has its own.
 - The skills name GigaCode's tools and agents where they differ.
-- Not yet run in a live GigaCode session.
+- Tested in live Qwen Code 0.29.1 sessions, which GigaCode is forked from: held edits, reads, the record check, and a background agent's dispatch and reply. Not yet run in GigaCode itself.
+- Logs a background agent's reply when it stops, as newer versions run named agents in the background.
 
 ## 1.1.0 (2026-12-01)
 

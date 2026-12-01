@@ -152,6 +152,26 @@ class HookCase(RepoCase):
         self.assertEqual(events[1]["status"], "DONE")
         self.assertEqual(events[1]["id"], "call-7")
 
+    def test_background_agent_reply_is_logged_when_it_stops(self):
+        # Qwen Code 0.29 starts named agents in the background, as seen in a live session.
+        self.write(".ariadne/work/rate/ledger.md", "")
+        prompt = "{}\ntask: T3".format(EXECUTOR)
+        call = {"tool_name": "agent", "tool_use_id": "toolu_9",
+                "tool_input": {"subagent_type": "ariadne-executor", "description": "T3", "prompt": prompt}}
+        launched = ("Background agent launched successfully.\ntask_id: ariadne-executor-call_6_95401 (internal ID)\n"
+                    "The agent is working in the background.")
+        self.fire(dict(call, hook_event_name="PreToolUse"), kind="progress")
+        self.fire(dict(call, hook_event_name="PostToolUse", tool_response={"llmContent": launched}), kind="progress")
+        self.assertEqual([e["event"] for e in self.events("rate")], ["dispatch", "launch"])
+        self.fire({"hook_event_name": "SubagentStop", "agent_id": "ariadne-executor-call_6_95401",
+                   "agent_type": "ariadne-executor", "last_assistant_message": "BLOCKED\nthe note is wrong"},
+                  kind="progress")
+        events = self.events("rate")
+        self.assertEqual([e["event"] for e in events], ["dispatch", "launch", "reply"])
+        self.assertEqual(events[2]["status"], "BLOCKED")
+        self.assertEqual(events[2]["id"], "toolu_9")
+        self.assertEqual(events[2]["task"], "T3")
+
 
 class InstallCase(unittest.TestCase):
     def setUp(self):
@@ -185,7 +205,7 @@ class InstallCase(unittest.TestCase):
             self.assertTrue(agent.startswith("---\nname: ariadne-{}\n".format(role)))
             self.assertIn("first line of your instructions", agent)
         hooks = self.settings()["hooks"]
-        self.assertEqual(sorted(hooks), ["PostToolUse", "PreToolUse", "SessionStart"])
+        self.assertEqual(sorted(hooks), ["PostToolUse", "PreToolUse", "SessionStart", "SubagentStop"])
         self.assertIn(HOOK, hooks["PreToolUse"][0]["hooks"][0]["command"])
         self.assertIn("write_file", hooks["PreToolUse"][0]["matcher"])
 
