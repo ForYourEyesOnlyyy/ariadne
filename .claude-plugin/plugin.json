@@ -1,6 +1,6 @@
 {
   "name": "ariadne",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A development pipeline for coding agents that reads the project's recorded decisions before it builds and updates them when it finishes.",
   "author": { "name": "Max Martyshov" }
 }

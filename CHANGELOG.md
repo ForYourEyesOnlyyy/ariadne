@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-01)
 
 Brief before the first edit
 - Before it changes any file, the pipeline now sends a brief and waits for an answer: prior work, the Mode line with the files and areas it expects to touch, the plan, why, the main alternative it passed over ("Instead of", required), and in quick mode the failing test it will write. Any reply that keeps the plan is the go. In full mode the brief carries the first round of clarifying questions.
