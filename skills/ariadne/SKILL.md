@@ -134,6 +134,8 @@ Every dispatch is paths and nothing else: the first line is the absolute path of
 
 Each agent file sets its own model, so you pass none. Two exceptions. If `.ariadne/config.yaml` has a `models:` block, a line such as `verifier: opus` under it is the model to pass when dispatching that role. And if the named agents are not installed, use a general-purpose agent with the same message, passing the tier's model yourself: the cheapest for the scout, the mid tier for executor and checker, none for verifier and reviewer.
 
+In OpenCode the agents are dispatched with the `subagent` tool (`task` in OpenCode 1), the general-purpose agent is `general`, and a `models:` value is OpenCode's `provider/model`. OpenCode 2 runs subagents in the background: dispatch a wave's executors together, then wait until every one has replied before merging.
+
 Executors reply with a status word (`DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`), at most 15 lines, and the path of their report. Checker, verifier and reviewer write no files; their reply starts `BLOCKER <n>, WARNING <n>, INFO <n>` followed by one line per finding. BLOCKER and WARNING reopen work. INFO goes to the ledger.
 
 ## Ledger

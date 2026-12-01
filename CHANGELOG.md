@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+OpenCode support
+- `opencode/install` installs Ariadne into OpenCode from a clone of this repository: links to both skills, the five roles as OpenCode agents, and a plugin. `--project` installs into one repository, `--cheap` and `--mid` set models for the cheaper roles, `--uninstall` removes it all.
+- `opencode/ariadne.js` runs the same Python hooks as Claude Code on OpenCode's tool calls: it holds the first edit in an area, counts reads of the record, reports a record that fails its checks, forgets what was seen after a compaction, and logs subagent dispatches and replies for the progress page. It supports OpenCode 2's plugin API and OpenCode 1's object form.
+- Read-only roles get `edit: deny` in OpenCode.
+- `memory/install --opencode` vendors the plugin as `.opencode/plugins/ariadne-area-hook.js`, so the repository guards edits for anyone using OpenCode. It does this on its own when the repository already has `.opencode/` or `opencode.json`. The copy loaded from the clone stands aside where the repository has its own.
+- The skills name OpenCode's tools and agents where they differ, and onboarding writes `AGENTS.md` and runs its cold-start check with `opencode run` there.
+
 ## 1.0.0 (2026-11-30)
 
 First official release.
