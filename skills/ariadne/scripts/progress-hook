@@ -11,6 +11,13 @@ returns at once with `status: async_launched` and the agent's id; that is logged
 `launch`, and the reply is logged when SubagentStop fires for that id. An agent that hands
 its report back with SubagentHandback (auto mode) has its status read from that report.
 
+Registered on PostToolUse for edits too, so the page follows a run that dispatches no
+agents. The first edit after the brief moves the run on: in quick mode to `test` when the
+file looks like a test and to `build` otherwise, and from `test` to `build` on the first
+edit outside the tests; in full mode an edit to the run's `note.md` moves it to `note`. The
+first executor dispatched after the note moves a full run to `execute`. These lines go to
+the ledger the way `watch step` writes them, and never move a run backward.
+
 The hook prints nothing and never blocks: any failure exits 0 and the run goes on without
 the log.
 """
@@ -28,6 +35,14 @@ WORK = re.compile(r"(.*?[/\\]\.ariadne[/\\]work[/\\])([^/\\]+)")
 STATUS = re.compile(r"\b(DONE_WITH_CONCERNS|DONE|BLOCKED|NEEDS_CONTEXT)\b")
 RUN_PATH = re.compile(r"\S*[/\\]\.ariadne[/\\]work[/\\][^/\\\s`'\"]+")
 COUNTS = re.compile(r"BLOCKER\s+(\d+),\s*WARNING\s+(\d+),\s*INFO\s+(\d+)")
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+STEP = re.compile(r"^step:\s*(\S+)")
+MODE = re.compile(r"^mode:\s*(\S+)")
+TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*$|[._-](test|spec)s?\.[^/]+$")
+STALE_SECONDS = 2 * 3600
+# Steps the hook may move a run to, after the steps a run may be at for that move.
+QUICK_ORDER = ("locate", "brief", "test", "build", "checks", "record", "done")
+FULL_ORDER = ("brief", "clarify", "note", "check", "approval", "execute", "record", "final-review", "done")
 
 
 def now():
@@ -130,6 +145,77 @@ def work_dir(root, fields):
     return best
 
 
+def ledger_state(folder):
+    """The mode and the steps logged in a run's ledger."""
+    mode, steps = None, []
+    try:
+        with open(os.path.join(folder, "ledger.md")) as f:
+            for line in f:
+                m = STEP.match(line.strip())
+                if m:
+                    steps.append(m.group(1))
+                    continue
+                m = MODE.match(line.strip())
+                if m:
+                    mode = m.group(1)
+    except OSError:
+        return None, []
+    return mode, steps
+
+
+def active_run(root):
+    """The run whose ledger changed last, when it is unfinished and not stale."""
+    folder = work_dir(root, {})
+    if not folder:
+        return None
+    try:
+        if time.time() - os.path.getmtime(os.path.join(folder, "ledger.md")) > STALE_SECONDS:
+            return None
+    except OSError:
+        return None
+    return folder
+
+
+def move_to(folder, step, order, allowed_from):
+    """Log `step` when the run is at one of `allowed_from` and has not reached `step` yet."""
+    mode, steps = ledger_state(folder)
+    if "done" in steps:
+        return
+    reached = max((order.index(s) for s in steps if s in order), default=-1)
+    at = order[reached] if reached >= 0 else None
+    if at not in allowed_from or reached >= order.index(step):
+        return
+    with open(os.path.join(folder, "ledger.md"), "a") as f:
+        f.write("step: {} ({})\n".format(step, now()))
+
+
+def edited(event, root):
+    """A file was edited: move a run that is still shown as waiting on its brief."""
+    tool_input = event.get("tool_input") or {}
+    path = tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path")
+    if not path:
+        return
+    cwd = event.get("cwd") or root
+    path = os.path.realpath(os.path.join(cwd, path))
+    folder = active_run(root)
+    if not folder:
+        return
+    mode, _ = ledger_state(folder)
+    rel = os.path.relpath(path, os.path.realpath(root)).replace(os.sep, "/")
+    if rel.startswith("../"):
+        return
+    if rel.startswith(".ariadne/"):
+        if mode == "full" and path == os.path.realpath(os.path.join(folder, "note.md")):
+            move_to(folder, "note", FULL_ORDER, (None, "brief", "clarify"))
+        return
+    if mode != "quick":
+        return
+    if TEST_PATH.search(rel):
+        move_to(folder, "test", QUICK_ORDER, (None, "locate", "brief"))
+    else:
+        move_to(folder, "build", QUICK_ORDER, (None, "locate", "brief", "test"))
+
+
 def handback(event, root):
     """A subagent handed its report back: keep its status for when the agent's reply is logged."""
     key = agent_key(event.get("agent_id"))
@@ -191,6 +277,10 @@ def main():
     if event.get("tool_name") == "SubagentHandback" and kind == "PostToolUse":
         handback(event, root)
         return
+    if event.get("tool_name") in EDIT_TOOLS:
+        if kind == "PostToolUse":
+            edited(event, root)
+        return
     if event.get("tool_name") not in ("Agent", "Task"):
         return
     tool_input = event.get("tool_input") or {}
@@ -217,6 +307,8 @@ def main():
         record["recheck"] = True
     if kind == "PreToolUse":
         record["event"] = "dispatch"
+        if role == "executor" and not record.get("fix"):
+            move_to(folder, "execute", FULL_ORDER, ("note", "check", "approval"))
     elif kind == "PostToolUse":
         response = event.get("tool_response")
         result = response if isinstance(response, dict) else {}

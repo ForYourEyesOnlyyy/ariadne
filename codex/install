@@ -93,7 +93,7 @@ def hook_groups():
         return {"matcher": matcher, "hooks": [{"type": "command", "command": command}]}
     return {
         "PreToolUse": [group("apply_patch", "area"), group("spawn_agent", "progress")],
-        "PostToolUse": [group("apply_patch|Bash", "area")],
+        "PostToolUse": [group("apply_patch|Bash", "area"), group("apply_patch", "progress")],
         "SessionStart": [group("compact", "area")],
         "SubagentStop": [group("", "progress")],
     }

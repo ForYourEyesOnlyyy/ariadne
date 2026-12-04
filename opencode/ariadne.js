@@ -3,7 +3,7 @@
 // One file, two uses:
 //   - Loaded from an Ariadne checkout (opencode/install writes a one-line plugin that
 //     re-exports this file), it guards edits with memory/area-hook and logs the
-//     pipeline's subagent dispatches with skills/ariadne/scripts/progress-hook.
+//     pipeline's subagent dispatches and edits with skills/ariadne/scripts/progress-hook.
 //   - Copied into a repository as .opencode/plugins/ariadne-area-hook.js by memory/install,
 //     it guards edits with the repository's own .ariadne/bin/area-hook, for anyone who
 //     opens the repository in OpenCode without Ariadne installed.
@@ -139,6 +139,15 @@ function createHooks(directory) {
       return null
     },
     after(tool, input, call) {
+      if (progress && (EDIT_TOOLS.has(tool) || PATCH_TOOLS.has(tool))) {
+        for (const file of targets(tool, input)) {
+          runHookDetached(progress, {
+            hook_event_name: "PostToolUse",
+            tool_name: "Edit",
+            tool_input: { file_path: file },
+          }, directory)
+        }
+      }
       if (!guard) return null
       const read = READ_TOOLS.has(tool)
       if (!read && !EDIT_TOOLS.has(tool) && !PATCH_TOOLS.has(tool)) return null

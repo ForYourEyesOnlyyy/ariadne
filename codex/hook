@@ -7,7 +7,8 @@ Codex sends hook events in Claude Code's shape, but its tools differ: every edit
 `apply_patch` call whose input is the patch text, files are read with the shell, and
 subagents are started with `spawn_agent`. This script turns each of those into the events
 memory/area-hook and skills/ariadne/scripts/progress-hook already read:
-  apply_patch         one Edit event per file the patch adds, updates, deletes or moves
+  apply_patch         one Edit event per file the patch adds, updates, deletes or moves,
+                      for the edit guard before it and for the progress page after it
   Bash                a Read event for every Markdown file the command names, so reading
                       an area file with `cat` or `sed` counts as having seen it
   spawn_agent         an Agent dispatch, with the agent's message as its prompt
@@ -185,7 +186,10 @@ def started_by(pending, event):
 def progress(event, target, cwd, root):
     kind = event.get("hook_event_name")
     path = pending_file(root)
-    if kind == "PreToolUse" and event.get("tool_name") == "spawn_agent":
+    if kind == "PostToolUse" and event.get("tool_name") == "apply_patch":
+        for file in patch_files(event.get("tool_input") or {}):
+            run(target, dict(event, tool_name="Edit", tool_input={"file_path": absolute(file, cwd)}), cwd)
+    elif kind == "PreToolUse" and event.get("tool_name") == "spawn_agent":
         tool_input = event.get("tool_input") or {}
         prompt = message_text(tool_input)
         if not prompt.strip():
