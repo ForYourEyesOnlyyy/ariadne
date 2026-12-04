@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Show what a branch changed that the record has not seen, by area.
+
+For a branch made before the repository had a record, or one that has not been synced
+since: it lists only the branch's own changes (since it split from the shared branch),
+maps them to the areas in the index, and lists the documents the branch added. Onboarding
+uses this to record that branch's decisions without onboarding the repository again.
+
+Usage: area-sync --onto REF [--branch REF] [--merge COMMIT]
+
+--onto     the shared branch the record lives on (develop, main)
+--branch   the branch to look at; defaults to HEAD
+--merge    look at what a merge commit brought in instead (a branch merged without a sync)
+
+A sync commit carries the trailer `Ariadne-Synced: <commit>`. Files the branch changed
+before the last such commit are listed apart, as already synced.
+"""
+
+# Vendored into repositories by Ariadne. It is not the host project's code, so it is
+# exempt from the host's formatter and linters.
+# fmt: off
+# ruff: noqa
+# flake8: noqa
+# mypy: ignore-errors
+
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import areas  # noqa: E402
+
+DOC_SUFFIXES = (".md", ".rst", ".adoc", ".txt")
+TRAILER = "Ariadne-Synced"
+
+
+def git(root, *args):
+    p = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit("git {}: {}".format(" ".join(args), p.stderr.strip()))
+    return p.stdout.strip()
+
+
+def changed(root, a, b):
+    out = git(root, "diff", "--name-status", "--no-renames", a, b)
+    files, deleted = [], []
+    for line in out.splitlines():
+        status, path = line.split("\t", 1)
+        (deleted if status == "D" else files).append(path)
+    return files, deleted
+
+
+def index_rows(root, folder, onto):
+    path = os.path.join(root, folder, "INDEX.md")
+    if os.path.exists(path):
+        return areas.parse_index(path), "this checkout"
+    p = subprocess.run(["git", "-C", root, "show", "{}:{}/INDEX.md".format(onto, folder)],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        return None, None
+    tmp = os.path.join(git(root, "rev-parse", "--absolute-git-dir"), "ariadne-sync-index.md")
+    with open(tmp, "w") as f:
+        f.write(p.stdout)
+    try:
+        return areas.parse_index(tmp), onto
+    finally:
+        os.remove(tmp)
+
+
+def main(argv):
+    if "--onto" not in argv:
+        sys.exit(__doc__)
+    root = areas.repo_root(os.getcwd())
+    onto = argv[argv.index("--onto") + 1]
+    folder = areas.areas_dir(root)
+
+    if "--merge" in argv:
+        merge = argv[argv.index("--merge") + 1]
+        start, end = merge + "^1", merge
+        label = "Merge {} brought in".format(git(root, "rev-parse", "--short", merge))
+        split = git(root, "merge-base", merge + "^1", merge + "^2")
+    else:
+        end = argv[argv.index("--branch") + 1] if "--branch" in argv else "HEAD"
+        split = git(root, "merge-base", onto, end)
+        start = split
+        label = "{} changed since it split from {}".format(end, onto)
+
+    had_record = subprocess.run(["git", "-C", root, "cat-file", "-e", "{}:{}/INDEX.md".format(split, folder)],
+                                capture_output=True).returncode == 0
+    rows, index_from = index_rows(root, folder, onto)
+    if rows is None:
+        print("{} has no record at {}/INDEX.md. Onboard the repository first.".format(onto, folder))
+        return 1
+
+    files, deleted = changed(root, start, end)
+    files = [f for f in files if not f.startswith((folder + "/", ".ariadne/"))]
+    synced = None
+    if "--merge" not in argv:
+        for value in git(root, "log", "--format=%(trailers:key={},valueonly)".format(TRAILER),
+                         "{}..{}".format(split, end)).splitlines():
+            if value.strip():
+                synced = value.strip()
+                break
+    already = set()
+    if synced:
+        since, _ = changed(root, synced, end)
+        already = {f for f in files if f not in set(since)}
+
+    print("{}: {} files, {} deleted".format(label, len(files), len(deleted)))
+    print("Split point {} {} the record.".format(
+        git(root, "rev-parse", "--short", split), "already had" if had_record else "was before"))
+    print("Areas from the index in {}.".format(index_from))
+    if synced:
+        print("Last sync: {} ({} of these files were synced then and are not listed below)".format(
+            synced[:12], len(already)))
+    authors = git(root, "shortlog", "-sn", "--no-merges", "{}..{}".format(start, end), "--")
+    if authors:
+        print("Authors: " + ", ".join(" ".join(line.split()[1:]) + " (" + line.split()[0] + ")"
+                                       for line in authors.splitlines()))
+
+    todo = [f for f in files if f not in already]
+    by_area, nowhere, docs = {}, {}, []
+    for f in todo:
+        owners = [r.file for r in rows if r.matches(f)]
+        for owner in owners:
+            by_area.setdefault(owner, []).append(f)
+        if f.endswith(DOC_SUFFIXES):
+            docs.append(f)
+        elif not owners:
+            parts = f.split("/")
+            top = "/".join(parts[:-1]) + "/" if len(parts) > 1 else f
+            nowhere.setdefault(top, []).append(f)
+
+    print("\nBy area:")
+    if not by_area:
+        print("  none")
+    for row in rows:
+        if row.file in by_area:
+            members = by_area[row.file]
+            print("  {}: {} files, e.g. {}".format(row.file, len(members), ", ".join(members[:3])))
+    print("\nIn no area: {} files".format(sum(len(v) for v in nowhere.values())))
+    for top, members in sorted(nowhere.items(), key=lambda kv: -len(kv[1])):
+        print("  {}: {}".format(top, len(members)))
+    print("\nDocuments the branch added or changed (possible sources): {}".format(len(docs)))
+    for d in docs:
+        print("  " + d)
+    if deleted:
+        print("\nDeleted on the branch: {} files. Run the linter after merging; a glob that now "
+              "matches nothing must follow the code.".format(len(deleted)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

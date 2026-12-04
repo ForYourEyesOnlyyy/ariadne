@@ -201,6 +201,14 @@ Say "onboard this repo to Ariadne" and the agent works through these steps with 
 
 Onboarding can't run unattended, because steps 2 and 5 wait for you. To add or fix one area later, ask for it: "add an area for billing to Ariadne".
 
+### Branches that were already open
+
+If you onboard `develop` while feature branches are still open, those branches never saw the record. When one of them merges `develop` in, say "sync this branch with Ariadne". The agent looks only at what that branch changed. It checks those changes against the record, proposes areas for new folders, and drafts entries from documents the branch added. You review them the same way as in step 5. The rest of the repository isn't onboarded again.
+
+### Merge conflicts in the record
+
+When two branches each add a decision to the same file, git stops on a conflict. The agent runs a helper that keeps both entries. The entry already on `develop` keeps its number, and the branch's entry takes the next free one. If both branches changed the same entry, the agent shows you both versions and asks which one holds. It never picks a side on its own.
+
 ## How a change runs
 
 After onboarding, ask for changes the way you normally would: "fix the login timeout", "add CSV export". Ariadne starts on its own for any request that changes code.
@@ -293,7 +301,7 @@ The hook has no switch of its own. It runs wherever the plugin is installed and 
 |---|---|
 | `skills/ariadne/` | The pipeline skill, its role prompts, and scripts such as the progress page |
 | `skills/ariadne-onboard/` | The onboarding skill |
-| `memory/` | What onboarding installs into your repository: the hook, the checker and the templates |
+| `memory/` | What onboarding installs into your repository: the hook, the checker, the merge and sync helpers, and the templates |
 | `opencode/` | The OpenCode plugin and its installer |
 | `gigacode/` | The GigaCode hook script and its installer |
 | `codex/` | The Codex hook script and its installer |

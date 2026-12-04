@@ -43,4 +43,8 @@ Nothing is deleted, and nothing is edited to say the opposite.
 
 To add an area, add a row to `INDEX.md` and a file with the two headings.
 
+## Merging
+
+A merge never loses an entry and never settles two different versions of one entry by itself. When git stops on a conflict in this folder, run `python3 .ariadne/bin/area-merge --shared <the branch this record lives on>`. It keeps both sides' entries and gives the next free number to a new entry that took an id the shared branch already uses. An id on the shared branch never changes. It prints what is left for a person: an entry both sides changed, or one a side removed. Run the linter after every merge that touched this folder, even a clean one.
+
 The linter checks all of this at commit and says what to fix.

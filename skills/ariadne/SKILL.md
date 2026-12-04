@@ -1,6 +1,6 @@
 ---
 name: ariadne
-description: Use for any request that will change code in a repository - a bug fix, feature, refactor, migration, performance or schema change - before reading the code or planning. Also use when asked whether something was tried before, why the code is the way it is, or what changed while someone was away.
+description: Use for any request that will change code in a repository - a bug fix, feature, refactor, migration, performance or schema change - before reading the code or planning. Also use when asked whether something was tried before, why the code is the way it is, or what changed while someone was away, and when a merge or rebase touches the record or brings in a branch made before it.
 ---
 
 # Ariadne
@@ -208,6 +208,12 @@ When asked what changed while someone was away, or since a date:
 2. `git log --since=<date> --stat`, grouped by the areas in `INDEX.md`, shows where the routine work went. Give one or two lines per area.
 3. Name anything that changed a lot of code in an area and recorded nothing. That is where a decision may have gone unrecorded.
 
+## Merges and branches
+
+Read `references/merge.md` when a merge or rebase stops on a conflict in the areas folder, when one touches the record at all, and before a branch that changed the record merges into the shared branch. In short: `area-merge` keeps both sides' entries and renumbers the one not yet on the shared branch; an entry both sides changed goes to the user by id; the linter runs after every such merge.
+
+A branch made before the record existed gets a sync when it merges the shared branch in or merges into it: the `ariadne-onboard` skill's "Syncing a branch" covers only what that branch changed. `python3 .ariadne/bin/area-sync --onto <shared branch>` tells you whether a branch needs one.
+
 ## Red flags
 
 Stop and correct course if you notice any of these:
@@ -222,3 +228,5 @@ Stop and correct course if you notice any of these:
 - an entry written that the user never saw
 - work declared finished before Record
 - `Record: nothing to change` without naming the entries checked
+- a record conflict resolved by picking a side, or an entry lost in a merge
+- a branch made before the record merged without a sync

@@ -182,6 +182,14 @@ Most changes pass no decision through the gate and record nothing. There is no p
 
 In full mode the proposal is part of the change note, so one approval covers the plan and what will enter the record. In quick mode it is a short message before the commit. Section 10 lists a mechanical backstop for a skipped proposal as an open question.
 
+### 7.1 Merges and branches made before the record
+
+The record is a set of files on branches, so it meets merges. Two rules carry it through them.
+
+**A merge keeps every entry.** Line-based merging is wrong for the record in both directions. It stops on two branches that each appended an entry to the same file, which is the common case and needs no person. And it merges different lines of one entry without asking, which can quietly combine two decisions. `area-merge` works on the three versions git keeps during a conflict, by entry id: one-sided changes go through, two new entries that took the same id both stay, and an entry changed on both sides goes to a person. Ids stay fixed once they reach the shared branch, so the branch that arrives second renumbers its own new entries, which nobody outside it can have cited. In a rebase the renumbering is kept in the git folder and applied to each later commit. The index merges row by row, as sets of terms and globs. A removal is always a conflict, because nothing is deleted from the record.
+
+**A branch made before the record is synced, not onboarded.** When the record reaches `develop` while feature branches are open, those branches hold code and decisions the record never saw. Onboarding the whole repository again would redo work and re-ask settled questions. `area-sync` lists only what the branch changed since it split off, mapped to areas, and the sync runs onboarding's map, distil and review steps on that alone. It first checks the branch's code against the record, because the record may have gained an entry the branch contradicts. The sync commit carries an `Ariadne-Synced:` trailer, so a later sync on the same branch covers only what came after. Two branches synced in parallel meet as ordinary merges.
+
 ## 8. The pipeline
 
 This is the centre of the skill. Changes from the first handoff are marked **(v2)**.
