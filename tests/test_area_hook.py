@@ -130,6 +130,69 @@ class HookCase(unittest.TestCase):
         os.remove(os.path.join(self.root, "docs/areas/INDEX.md"))
         self.assertEqual(self.edit("src/cli.py"), (0, ""))
 
+    def bash(self, command, cwd=None, **kw):
+        return self.run_hook("PreToolUse", tool_input={"command": command}, tool_name="Bash",
+                             **dict(kw, cwd=cwd or self.root))
+
+    def test_a_shell_write_in_an_area_is_held_once(self):
+        code, err = self.bash("echo x > src/storage/json_store.py")
+        self.assertEqual(code, 2)
+        self.assertIn("storage-1: One JSON file", err)
+        self.assertIn("This command was held once", err)
+        self.assertEqual(self.bash("echo x > src/storage/json_store.py"), (0, ""))
+        self.assertEqual(self.edit("src/storage/json_store.py"), (0, ""))
+
+    def test_shell_writes_that_are_held(self):
+        for command in ("echo x >> src/cli.py", "printf x | tee -a src/cli.py", "sed -i '' 's/a/b/' src/cli.py",
+                        "sed -i.bak -e s/a/b/ src/cli.py", "perl -pi -e 's/a/b/' src/cli.py",
+                        "mv src/cli.py src/old_cli.py", "cp README.md src/cli.py", "rm -f src/cli.py",
+                        "touch src/cli.py", "cd src && cat > cli.py <<'EOF'\nprint(1) > /dev/null\nEOF",
+                        "bash -lc 'echo x > src/cli.py'", "FOO=1 sed -i s/a/b/ src/*.py", "echo x 2>&1 > src/cli.py"):
+            with self.subTest(command=command):
+                code, err = self.bash(command, session=command)
+                self.assertEqual(code, 2, err)
+                self.assertIn("cli-1:", err)
+
+    def test_shell_commands_that_only_read_pass(self):
+        for command in ("cat src/cli.py", "grep -n x src/cli.py > /dev/null", "sed -n 1p src/cli.py",
+                        "sed -n 1p src/cli.py > out.txt", "git diff src/cli.py 2>&1", "cp src/cli.py /tmp/x.py",
+                        "echo $X > $Y", "python3 -m unittest"):
+            with self.subTest(command=command):
+                self.assertEqual(self.bash(command, session=command), (0, ""))
+
+    def test_a_command_that_writes_two_areas_shows_both(self):
+        code, err = self.bash("echo x > src/cli.py; echo y > src/storage/json_store.py")
+        self.assertEqual(code, 2)
+        self.assertIn("src/cli.py, src/storage/json_store.py are in an area", err)
+        self.assertIn("cli-1:", err)
+        self.assertIn("storage-1:", err)
+
+    def test_a_shell_command_in_a_subfolder_resolves_paths_from_there(self):
+        self.assertEqual(self.bash("echo x > cli.py", cwd=os.path.join(self.root, "src"))[0], 2)
+
+    def test_a_shell_write_to_the_record_is_not_held(self):
+        self.write("docs/areas/INDEX.md", INDEX.replace("src/cli.py", "docs/**"))
+        self.assertEqual(self.bash("echo x >> docs/areas/cli.md"), (0, ""))
+
+    def test_seen_state_lives_in_the_repository_and_is_ignored(self):
+        payload = {"session_id": "s1", "cwd": self.root, "hook_event_name": "PreToolUse", "tool_name": "Edit",
+                   "tool_input": {"file_path": os.path.join(self.root, "src/cli.py")}}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root)
+        env.pop("ARIADNE_STATE_DIR", None)
+        run = lambda: subprocess.run([sys.executable, HOOK], input=json.dumps(payload),
+                                     capture_output=True, text=True, env=env).returncode
+        seen = os.path.join(self.root, ".ariadne", "state", "seen")
+        stale = os.path.join(seen, "stale")
+        os.makedirs(seen)
+        with open(stale, "w") as f:
+            f.write("cli.md")
+        os.utime(stale, (0, 0))
+        self.assertEqual(run(), 2)
+        self.assertEqual(run(), 0)
+        self.assertEqual(len(os.listdir(seen)), 1)
+        with open(os.path.join(self.root, ".ariadne", "state", ".gitignore")) as f:
+            self.assertEqual(f.read(), "*\n")
+
     def test_compaction_clears_what_was_seen(self):
         self.edit("src/storage/json_store.py")
         self.run_hook("SessionStart", source="compact")

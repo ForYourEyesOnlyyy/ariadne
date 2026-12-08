@@ -151,7 +151,7 @@ The hook fires at the first edit, which is after the agent has formed a plan. To
 ### Limits
 
 - The hook delivers entries. Judging that a request conflicts with them is still the model's call.
-- Edits made through shell commands bypass a hook on the edit tools.
+- The hook also reads shell commands for the files they write (redirects, `tee`, `sed -i`, `mv`, `cp`, `rm` and the like), but a write hidden inside a program or script, or a path built from a variable, still goes through unseen.
 - A record written on a feature branch is invisible from other branches until merge.
 
 ## 6. Onboarding

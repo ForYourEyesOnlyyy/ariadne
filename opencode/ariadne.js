@@ -2,7 +2,7 @@
 //
 // One file, two uses:
 //   - Loaded from an Ariadne checkout (opencode/install writes a one-line plugin that
-//     re-exports this file), it guards edits with memory/area-hook and logs the
+//     re-exports this file), it guards edits and shell commands that write files with memory/area-hook and logs the
 //     pipeline's subagent dispatches and edits with skills/ariadne/scripts/progress-hook.
 //   - Copied into a repository as .opencode/plugins/ariadne-area-hook.js by memory/install,
 //     it guards edits with the repository's own .ariadne/bin/area-hook, for anyone who
@@ -21,7 +21,7 @@
 
 import { spawnSync, spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -31,6 +31,7 @@ const VENDORED_NAME = "ariadne-area-hook.js"
 const EDIT_TOOLS = new Set(["edit", "write", "multiedit"])
 const PATCH_TOOLS = new Set(["patch", "apply_patch"])
 const READ_TOOLS = new Set(["read"])
+const SHELL_TOOLS = new Set(["bash", "shell"])
 const AGENT_TOOLS = new Set(["subagent", "task"])
 const PATCH_PATH = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm
 
@@ -116,6 +117,18 @@ function createHooks(directory) {
     guard,
     progress,
     before(tool, input, call) {
+      if (guard && SHELL_TOOLS.has(tool) && input && typeof input.command === "string") {
+        // area-hook finds the files the command writes: redirects, tee, sed -i, mv, cp and the like.
+        const event = {
+          ...session(call.sessionID),
+          hook_event_name: "PreToolUse",
+          tool_name: "Bash",
+          tool_input: { command: input.command },
+        }
+        const cwd = typeof input.workdir === "string" ? resolve(directory, input.workdir) : directory
+        const { code, stderr } = runHook(guard, { ...event, cwd }, directory)
+        if (code === 2 && stderr.trim()) return stderr.trim()
+      }
       if (guard && (EDIT_TOOLS.has(tool) || PATCH_TOOLS.has(tool))) {
         for (const file of targets(tool, input)) {
           const event = {
