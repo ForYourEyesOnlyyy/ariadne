@@ -203,7 +203,7 @@ Prior work   read the index and matching area files, say what bears on the reque
    ├── conflict with an entry?  → stop, show it by id, wait (section 5)
    │
    ▼
-Choose mode by size  →  "Mode: quick (…)" or "Mode: full (…)"
+Choose mode by size  →  light (no brief), "Mode: quick (…)" or "Mode: full (…)"
    │
    ▼
 Brief   prior work, mode, plan, why, instead of; stop until the user answers
@@ -221,6 +221,8 @@ Brief   prior work, mode, plan, why, instead of; stop until the user answers
 **Prior work** is the early check of section 5. The hook stands behind it in both modes and inside every subagent that edits.
 
 **Brief.** Before the first edit, in both modes, the agent sends one message: the prior-work lines, the Mode line with the files and areas it expects to touch, the plan, the reason found in the code, the main alternative it passed over with its cost, and in quick mode the failing test it will write. Then it waits. The first real session (an OpenCode bug fix, 2026-12-01) showed why: the agent built a fix in one caller, the user would have put it in the shared service, and the work was done twice. Printing the prior-work and mode lines was not enough, because nothing made the agent stop after them, and they were skipped. The required "Instead of" line is what puts the design choice in front of the user. In full mode the brief carries the first round of clarify questions, so it adds no stop there. A choice the user makes against the plan is a candidate entry.
+
+**Light mode (1.4).** Below quick sits light: at most two source files and about 20 changed lines, tests not counted, with no public interface, schema, config or dependency change. Ariadne steps aside except for the record. There is no brief, run folder, ledger, progress page or change note. The area hook stays on, because it is what makes sure the decisions were seen when nothing else runs. An entry the change only makes untrue is fixed in the same commit, a reversal is a conflict as in any mode, and the one-line reply has to end with the entry updated or `no decision affected`, so the check is visible. Only the tests covering the touched files run. A light edit that outgrows the limit stops, keeps its changes uncommitted, and continues as a quick run. The design came from using 1.3 for two days in OpenCode: a two-line fix waiting on a brief cost more than the fix.
 
 **Mode.** Size alone decides. Quick when one agent can hold the whole change: about three source files or fewer plus tests, one area, no storage format or public interface beyond what the request spells out, and no parts worth building in parallel. Otherwise full. When unsure, start quick and switch, saying so, when the change outgrows it. An agreed override does not by itself force full mode.
 

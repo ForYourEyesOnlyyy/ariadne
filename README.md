@@ -215,7 +215,9 @@ After onboarding, ask for changes the way you normally would: "fix the login tim
 
 The agent reads the matching areas and lists the decisions that apply. On a conflict it shows you the decision, the reason, and your options: keep the decision, go against it, or drop that part of the request. To go against a decision you have to name it, for example "override storage-2". A plain "yes" doesn't count.
 
-Then, before it changes any file, the agent sends a short brief and waits for your answer:
+The smallest changes skip the rest. **Light mode** covers a couple of lines in one or two files, plus tests: no public interface, schema, config or dependency change, and nothing that goes against a recorded decision. The agent makes the change, runs the tests for the files it touched, and commits. There is no brief and no progress page. What stays on is the record: the hook still shows the decisions of any area the edit touches, an entry the change makes untrue is fixed in the same commit, and the agent answers in one line that says which entry it updated, or `no decision affected`. If the edit grows past the limit, the agent stops, keeps what it has, and continues in quick mode. Say "light", "quick" or "full" to pick the mode yourself.
+
+For anything else, before it changes any file, the agent sends a short brief and waits for your answer:
 
 ```
 Prior work: read INDEX.md, billing.md
@@ -242,7 +244,7 @@ The brief tells you which mode the agent picked and why, what it is about to bui
 6. **Record.** The decisions you approved go into the record.
 7. **Final review.** One last review of the whole branch.
 
-At the end of every run, in both modes, the agent proposes updates to the record. These are new decisions worth keeping, and existing entries the change made stale. Each comes with its exact text, and you answer "yes" or pick the ones you want. When there is nothing to change, it names the entries it checked.
+At the end of every quick or full run, the agent proposes updates to the record. These are new decisions worth keeping, and existing entries the change made stale. Each comes with its exact text, and you answer "yes" or pick the ones you want. When there is nothing to change, it names the entries it checked.
 
 The agent doesn't push or merge unless you ask.
 

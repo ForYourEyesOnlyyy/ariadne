@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Light mode
+- A third mode below quick, for a couple of lines in one or two source files plus tests: at most two source files and about 20 changed lines, tests not counted, with no public interface, schema, config or dependency change. Ariadne steps aside except for the record: no brief, run folder, ledger, progress page or change note (`references/light.md`).
+- The area hook stays on, so the decisions of any area the edit touches are still shown before it lands. An entry the change only makes untrue is updated in the same commit; a reversal is a conflict, and an agreed override continues in quick mode.
+- The agent runs the tests covering the touched files, commits, and replies in one line ending `updated <id> in <area file>` or `no decision affected`. The run log gets a `"mode":"light"` line.
+- An edit that grows past the limit, or a failing test that can't be fixed within it, stops, keeps its changes uncommitted, and continues as a quick run. "light", "quick" or "full" picks the mode outright.
+
 ## 1.3.0 (2026-12-08)
 
 Committed change notes

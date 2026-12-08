@@ -18,6 +18,16 @@ class SkillFilesCase(unittest.TestCase):
     def test_main_skill_file_stays_small(self):
         self.assertLessEqual(len(lines(os.path.join(SKILL, "SKILL.md"))), 250)
 
+    def test_light_mode_has_one_set_of_limits(self):
+        skill = "\n".join(lines(os.path.join(SKILL, "SKILL.md")))
+        light = "\n".join(lines(os.path.join(SKILL, "references", "light.md")))
+        self.assertIn("Mode: light | quick | full", skill)
+        self.assertIn("at most two source files and about 20 changed lines, not counting tests", skill)
+        self.assertIn("past two source files or about 20 lines", light)
+        for ending in ("updated <id> in <area file>", "no decision affected"):
+            self.assertIn(ending, skill)
+            self.assertIn(ending, light)
+
     def test_role_prompts_stay_small(self):
         prompts = glob.glob(os.path.join(SKILL, "prompts", "*.md"))
         self.assertEqual(len(prompts), 5)
