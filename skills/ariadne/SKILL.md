@@ -15,7 +15,7 @@ The record is the folder `docs/areas`, or the folder named by `areas:` in `.aria
 request → Prior work → conflict? stop and wait
                      → Mode: quick | full → Brief: stop and wait
 quick: locate, failing test, make it pass, checks, record, commit, report
-full:  clarify → change note → check → approval → waves (execute, verify) → record → final review
+full:  clarify or grill → change note → check → approval → waves (execute, verify) → record → final review
 ```
 
 ## Prior work
@@ -74,8 +74,8 @@ Once the mode is chosen, pick a short slug for the change and open the run:
 
 It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, as the brief's last line. Then mark each step with `python3 SKILL/scripts/watch step <slug> <step>` before you start its work, not after:
 
-- Quick: `brief` when you send the brief; once the answer comes, `test` before you write the failing test and `build` before you make it pass; `checks` at 3, `record` at 4, `done` after the run log line.
-- Full: `brief`, `clarify` for any further round of questions, `note`, `check`, `approval` when you ask for it, `execute` before the first wave, `record`, `final-review`, and `done` after the run log line.
+- Quick: `brief` when you send the brief, `grill` if the user asks to be grilled; once the answer comes, `test` before you write the failing test and `build` before you make it pass; `checks` at 3, `record` at 4, `done` after the run log line.
+- Full: `brief`, `clarify` for any further round of questions or `grill` before the first question of a grilling, `note`, `check`, `approval` when you ask for it, `execute` before the first wave, `record`, `final-review`, and `done` after the run log line.
 
 A hook logs each dispatch and reply for the page; you log nothing extra. It also moves a run off the brief on the first edit after it, so the page stops showing "Needs you" even when a step is marked late. A step marked after the hook moved past it is harmless: the page never goes backward. If `watch` fails, say so once and carry on: the page never stops a run. With `watch: off` in `.ariadne/config.yaml`, `start` writes the ledger and starts no page.
 
@@ -97,7 +97,7 @@ Before the first edit, in both modes, send one message and end your turn. It is 
 - **Why:** the cause or the reason, found in the code, not the request reworded.
 - **Instead of:** the main other way to do it and what it would cost. It is required. The usual fork is a fix where the problem shows against a fix in the shared place every caller goes through. Only when no other way is worth naming, write `Instead of: nothing worth naming`.
 - **Test first:** quick mode only, the failing test you will write.
-- **Open:** what only the user can decide. Leave the line out when nothing is open. In full mode the numbered questions of Clarify (`references/clarify.md`) take its place, in the same message.
+- **Open:** what only the user can decide. Leave the line out when nothing is open. In full mode the numbered questions of Clarify (`references/clarify.md`) take its place, in the same message. When the run grills (`references/grill.md`), the first question takes its place, and the brief says how many decisions you expect to walk through.
 
 Then wait. A reply that does not change the plan is the go. If the reply changes the plan, choose the mode again for the new plan; send a new brief only when what you would now build goes beyond what the user said. A new request later in the session is a new run with its own brief.
 
@@ -105,7 +105,7 @@ Then wait. A reply that does not change the plan is the go. If the reply changes
 
 You build it yourself. No note, no agents; the run folder holds only the ledger.
 
-1. Locate the code. Do step 4 of Prior work. Send the brief and wait for the answer.
+1. Locate the code. Do step 4 of Prior work. Send the brief and wait for the answer. If the user asks to be grilled, grill now (`references/grill.md`), marking `grill`; when the answers outgrow quick, switch to full.
 2. Write a failing test for the bug or the new behaviour, then make it pass with the smallest change. If the project has no tests for this code, say so and verify by running it.
 3. Run the project's checks: tests, lint, types, whatever it uses.
 4. Record (below).
@@ -118,7 +118,7 @@ Working paper goes in the run folder `.ariadne/work/<slug>/`, which is untracked
 
 | Step | Read first | What happens |
 |---|---|---|
-| 1 Clarify | `references/clarify.md` | Numbered questions with recommended answers, until nothing is open |
+| 1 Clarify | `references/clarify.md`, or `references/grill.md` for a new feature | Numbered questions with recommended answers, until nothing is open. A new feature is grilled: one question at a time down the design tree |
 | 2 Change note | `references/note.md` | You write `note.md`: decisions, proposed entries, acceptance, tasks in waves. `note-lint` must pass |
 | 3 Check | `references/check.md` | One checker reads the note cold. Then the user approves it once |
 | 4 Execute | `references/execute.md` | Per wave: executors in parallel, each in its own worktree; merge; suite green |
@@ -187,7 +187,7 @@ Before any dispatch, read the ledger and `git log`. After a context compaction, 
 
 - A conflicting part of the request is not built.
 - The brief is sent with `(not waiting: nobody will answer)` after its last line, and the run carries on.
-- Clarify takes its own recommended answers and marks each `(assumed)`.
+- Clarify and Grill take their own recommended answers and mark each `(assumed)`.
 - The note counts as approved when the checker passes.
 - Nothing new is written into the record.
 - The final report lists every assumed answer and every proposed entry.
@@ -225,6 +225,7 @@ Stop and correct course if you notice any of these:
 - an override built with the old entry left untouched
 - no brief, or a brief with no Mode line
 - quick mode continuing after the change outgrew it
+- a grilling that asks two questions in one message, or a question without a recommendation
 - an entry written that the user never saw
 - work declared finished before Record
 - `Record: nothing to change` without naming the entries checked
