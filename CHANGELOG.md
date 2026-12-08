@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Continuous integration
+- GitHub Actions runs the test suite on every pull request and push to `main`: Python 3.9 (what macOS ships as `python3`) on Ubuntu 24.04, and Python 3.14 on the latest Ubuntu and macOS, with Node.js for the OpenCode plugin tests.
+- The Codex role-file checks skip on Python before 3.11, which has no `tomllib`. The hooks themselves still run on 3.9.
+
+Fixed
+- The progress page could show a wave that hit its fix limit as passed instead of stopped, when a clean review from before the fixes was still the latest of its kind. Only reviews with findings decide now. This also made a progress-page test fail at random.
+
 ## 1.3.0 (2026-12-08)
 
 Committed change notes
