@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 (2026-12-08)
 
 Merging the record
 - `memory/area-merge` resolves merge and rebase conflicts in the areas folder by entry instead of by line. An entry changed on one side takes that side. Two new entries that took the same id both stay: the one already on the shared branch keeps it, the other gets the next free number, and the references its side wrote follow. Index rows merge their terms and globs. An entry both sides changed, or one a side removed, is left for a person. In a rebase, renumbering carries into the later commits.
@@ -19,6 +19,10 @@ Progress page in quick mode
 - The page shows the furthest step reached, so a step the agent marks after the hook moved past it never sends the page backward.
 - The skill tells the agent to mark each step before starting its work.
 - OpenCode, Codex and GigaCode send their edits to the progress hook too. Rerun `codex/install` or `gigacode/install` to register it; OpenCode picks it up from the clone.
+
+Progress page: waves stuck on Fixing
+- A wave no longer stays on "The checks found a problem. Fixing it" after the run has moved on. When the last logged check had findings and no clean recheck followed (the orchestrator ruled a finding wrong or fixed it itself), its pieces stayed on Fixing and never counted as done. The pipeline only moves past a wave once it passes, so the page now counts such a wave as passed. A wave that stopped after two fix rounds keeps its stopped state.
+- A wave whose pieces have not started reads "Getting ready to build" instead of "Building".
 
 ## 1.2.0 (2026-12-01)
 
