@@ -190,6 +190,13 @@ class ProgressCase(RepoCase):
                  "agent_transcript_path": transcript}
         self.fire(event, kind="progress")
 
+    def test_a_patch_after_the_brief_moves_a_quick_run_on(self):
+        self.write(".ariadne/work/q/ledger.md", "mode: quick\nstep: brief (2026-12-04T10:00:00Z)\n")
+        self.fire({"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "tool_use_id": "c1",
+                   "tool_input": {"command": update("src/cli.py")}, "tool_response": "Success."}, kind="progress")
+        with open(self.path(".ariadne/work/q/ledger.md")) as f:
+            self.assertEqual([l.split()[1] for l in f if l.startswith("step:")], ["brief", "build"])
+
     def test_dispatch_and_reply_are_logged(self):
         self.spawn("call-7", "{}\nnote: {}\ntask: T2".format(EXECUTOR, self.path(".ariadne/work/rate/note.md")))
         self.assertEqual([e["event"] for e in self.events()], ["dispatch"])

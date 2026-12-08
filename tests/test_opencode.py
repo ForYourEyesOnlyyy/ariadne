@@ -172,6 +172,22 @@ class PluginCase(RepoCase):
         self.assertEqual(events[1]["status"], "DONE")
         self.assertEqual(events[1]["id"], "call-7")
 
+    def steps(self, slug):
+        path = self.path(".ariadne", "work", slug, "ledger.md")
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            with open(path) as f:
+                found = [l.split()[1] for l in f if l.startswith("step:")]
+            if len(found) > 1:
+                return found
+            time.sleep(0.1)
+        return found
+
+    def test_an_edit_after_the_brief_moves_a_quick_run_on(self):
+        self.write(".ariadne/work/q/ledger.md", "mode: quick\nstep: brief (2026-12-04T10:00:00Z)\n")
+        self.drive([dict(edit("src/cli.py"), hook="after")])
+        self.assertEqual(self.steps("q"), ["brief", "build"])
+
     def test_v1_task_reply_is_logged(self):
         self.write(".ariadne/work/rate/ledger.md", "")
         prompt = "{}\ntask: T1".format(EXECUTOR)

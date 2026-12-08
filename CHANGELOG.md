@@ -12,6 +12,14 @@ Syncing branches made before the record
 - Onboarding gets a "Syncing a branch" section: when a branch cut before onboarding merges the shared branch in, Ariadne checks its changes against the record, maps its unmapped folders, distils the documents it added, and commits the result with an `Ariadne-Synced:` trailer. The rest of the repository is not onboarded again.
 - `memory/install` vendors both helpers to `.ariadne/bin`. A repository onboarded earlier gets them by running `install` again, which never overwrites its record or settings.
 
+Progress page in quick mode
+- The page no longer shows "Needs you" on the brief while the change is being built. Only the agent's own `watch step test` moved a quick run past the brief, and quick mode starts no agents for the hook to see, so a step marked late left the page behind the work. The progress hook now also runs after each edit: the first edit after the brief moves a quick run to Failing test when the file looks like a test, and to Build otherwise.
+- Quick mode has a Build step between Failing test and Checks.
+- In full mode, the first edit to the run's `note.md` moves the run to Change note, and the first executor dispatched after the note moves it to Waves.
+- The page shows the furthest step reached, so a step the agent marks after the hook moved past it never sends the page backward.
+- The skill tells the agent to mark each step before starting its work.
+- OpenCode, Codex and GigaCode send their edits to the progress hook too. Rerun `codex/install` or `gigacode/install` to register it; OpenCode picks it up from the clone.
+
 ## 1.2.0 (2026-12-01)
 
 Brief before the first edit

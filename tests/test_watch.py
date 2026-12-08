@@ -356,8 +356,75 @@ class StateTest(RunCase):
         self.cli("step", "q", "checks")
         rail = self.run_state("q")["rail"]
         self.assertEqual([s["key"] for s in rail],
-                         ["prior-work", "locate", "brief", "test", "checks", "record", "done"])
-        self.assertEqual([s["state"] for s in rail], ["done", "done", "done", "done", "active", "pending", "pending"])
+                         ["prior-work", "locate", "brief", "test", "build", "checks", "record", "done"])
+        self.assertEqual([s["state"] for s in rail],
+                         ["done", "done", "done", "done", "done", "active", "pending", "pending"])
+
+    def edit(self, *parts):
+        self.run_hook({"tool_name": "Edit", "hook_event_name": "PostToolUse", "cwd": self.root,
+                       "tool_input": {"file_path": self.path(*parts)}})
+
+    def steps(self, slug):
+        return [s["name"] for s in watch.parse_ledger(
+            watch.read_lines(self.path(".ariadne", "work", slug, "ledger.md")))["steps"]]
+
+    def test_the_first_edit_after_a_quick_brief_moves_the_page_on(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "brief")
+        self.assertEqual(self.run_state("q")["status"], "waiting")
+        self.edit("tests", "test_export.py")
+        run = self.run_state("q")
+        self.assertEqual((run["status"], run["current"]), ("running", "test"))
+        self.edit("src", "export.py")
+        self.assertEqual(self.run_state("q")["current"], "build")
+        self.edit("src", "export.py")
+        self.assertEqual(self.steps("q"), ["brief", "test", "build"])
+
+    def test_a_source_edit_straight_after_the_brief_goes_to_build(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "brief")
+        self.edit("api", "export.py")
+        self.assertEqual(self.run_state("q")["current"], "build")
+
+    def test_a_late_step_from_the_agent_does_not_move_the_page_back(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "brief")
+        self.edit("src", "export.py")
+        self.cli("step", "q", "test")
+        self.assertEqual(self.run_state("q")["current"], "build")
+        self.cli("step", "q", "checks")
+        self.assertEqual(self.run_state("q")["current"], "checks")
+
+    def test_edits_never_move_a_run_past_build_or_out_of_done(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "checks")
+        self.edit("src", "export.py")
+        self.cli("step", "q", "done")
+        self.edit("src", "export.py")
+        self.assertEqual(self.steps("q"), ["checks", "done"])
+
+    def test_edits_in_the_run_folder_and_outside_the_repo_are_ignored_in_quick_mode(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "brief")
+        self.edit(".ariadne", "work", "q", "ledger.md")
+        self.run_hook({"tool_name": "Write", "hook_event_name": "PostToolUse", "cwd": self.root,
+                       "tool_input": {"file_path": "/tmp/elsewhere.py"}})
+        self.run_hook({"tool_name": "Edit", "hook_event_name": "PreToolUse", "cwd": self.root,
+                       "tool_input": {"file_path": self.path("src", "a.py")}})
+        self.assertEqual(self.steps("q"), ["brief"])
+
+    def test_full_mode_moves_to_note_on_its_edit_and_to_execute_on_the_first_executor(self):
+        folder = self.open_run("f", "full")
+        self.cli("step", "f", "brief")
+        self.edit("src", "export.py")
+        self.assertEqual(self.steps("f"), ["brief"])
+        self.edit(".ariadne", "work", "f", "note.md")
+        self.assertEqual(self.run_state("f")["current"], "note")
+        self.cli("step", "f", "approval")
+        self.assertEqual(self.run_state("f")["status"], "waiting")
+        self.dispatch("executor", ["note: {}/note.md".format(folder), "task: T1"])
+        run = self.run_state("f")
+        self.assertEqual((run["status"], run["current"]), ("running", "execute"))
 
     def test_brief_shows_as_waiting_in_both_modes(self):
         for slug, mode in (("q", "quick"), ("f", "full")):

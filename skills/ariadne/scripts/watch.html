@@ -231,13 +231,13 @@ details.more[open] summary::after { transform: rotate(90deg); }
   var STAGES = {
     full: [["Plan", ["prior-work", "brief", "clarify", "note"]], ["Review plan", ["check"]], ["Your OK", ["approval"]],
            ["Build", ["execute"]], ["Wrap up", ["record", "final-review"]], ["Done", ["done"]]],
-    quick: [["Find the code", ["prior-work", "locate"]], ["Your OK", ["brief"]], ["Write a test", ["test"]], ["Run checks", ["checks"]],
+    quick: [["Find the code", ["prior-work", "locate"]], ["Your OK", ["brief"]], ["Write a test", ["test"]], ["Build", ["build"]], ["Run checks", ["checks"]],
             ["Wrap up", ["record"]], ["Done", ["done"]]]
   };
   var DOING = { brief: "Waiting for you to check the approach", clarify: "Asking about the request", note: "Writing the plan", check: "Reviewing the plan",
     approval: "Waiting for you to approve the plan", execute: "Building", record: "Writing down the decisions made",
     "final-review": "Checking the whole change one last time", locate: "Finding the code to change",
-    test: "Writing a test for the change", checks: "Running the project's checks" };
+    test: "Writing a test for the change", build: "Making the change", checks: "Running the project's checks" };
 
   function pill(map, key, big, id) {
     var c = map[key] || ["gray", key];

@@ -40,7 +40,7 @@ RAILS = {
              ("check", "Check"), ("approval", "Approval"), ("execute", "Waves"),
              ("record", "Record"), ("final-review", "Final review"), ("done", "Done")],
     "quick": [("prior-work", "Prior work"), ("locate", "Locate"), ("brief", "Brief"),
-              ("test", "Failing test"),
+              ("test", "Failing test"), ("build", "Build"),
               ("checks", "Checks"), ("record", "Record"), ("done", "Done")],
 }
 
@@ -224,12 +224,20 @@ def run_state(root, slug, runs_log):
     mode = mode if mode in RAILS else "full"
 
     steps = ledger["steps"]
-    current = steps[-1]["name"] if steps else ("execute" if agents and mode == "full" else None)
+    names = [k for k, _ in RAILS[mode]]
+    # The furthest step on the rail, so a step the hook logged on its own and the agent's
+    # own, later `watch step` for an earlier one never move the page backward.
+    on_rail = [s["name"] for s in steps if s["name"] in names]
+    if on_rail:
+        current = max(on_rail, key=names.index)
+        if steps[-1]["name"] not in names:
+            current = steps[-1]["name"]
+    else:
+        current = steps[-1]["name"] if steps else ("execute" if agents and mode == "full" else None)
     logged = runs_log.get(slug)
     done = current == "done" or logged is not None
     if done:
         current = "done"
-    names = [k for k, _ in RAILS[mode]]
     first = "locate" if mode == "quick" else "brief"
     step_times = {s["name"]: s["t"] for s in steps}
     if ledger.get("started"):

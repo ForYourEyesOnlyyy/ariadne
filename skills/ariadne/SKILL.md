@@ -72,12 +72,12 @@ Once the mode is chosen, pick a short slug for the change and open the run:
 
     python3 SKILL/scripts/watch start <slug> --mode <quick|full> --request "<the request, under 80 characters>"
 
-It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, as the brief's last line. Then mark each step as it starts with `python3 SKILL/scripts/watch step <slug> <step>`:
+It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, as the brief's last line. Then mark each step with `python3 SKILL/scripts/watch step <slug> <step>` before you start its work, not after:
 
-- Quick: `brief` when you send the brief, `test` at step 2, `checks` at 3, `record` at 4, `done` after the run log line.
+- Quick: `brief` when you send the brief; once the answer comes, `test` before you write the failing test and `build` before you make it pass; `checks` at 3, `record` at 4, `done` after the run log line.
 - Full: `brief`, `clarify` for any further round of questions, `note`, `check`, `approval` when you ask for it, `execute` before the first wave, `record`, `final-review`, and `done` after the run log line.
 
-A hook logs each dispatch and reply for the page; you log nothing extra. If `watch` fails, say so once and carry on: the page never stops a run. With `watch: off` in `.ariadne/config.yaml`, `start` writes the ledger and starts no page.
+A hook logs each dispatch and reply for the page; you log nothing extra. It also moves a run off the brief on the first edit after it, so the page stops showing "Needs you" even when a step is marked late. A step marked after the hook moved past it is harmless: the page never goes backward. If `watch` fails, say so once and carry on: the page never stops a run. With `watch: off` in `.ariadne/config.yaml`, `start` writes the ledger and starts no page.
 
 ## Brief
 
