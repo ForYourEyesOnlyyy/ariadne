@@ -23,7 +23,7 @@ full:  clarify or grill → change note → check → approval → waves (execut
 Do this before reading code, planning or editing.
 
 1. Read `INDEX.md`. Pick every area whose terms match the wording of the request or whose paths match files the request names.
-2. Read each picked area file whole. Where an entry has `Related:` pointing into another file, read that one entry and go no further.
+2. Read each picked area file whole. Where an entry has `Related:` pointing into another file, read that one entry and go no further. Where an entry that bears on the request has a `Source:` link into the changes folder, read that one change note for the reasoning behind it, and follow nothing from there. Never read the changes folder any other way: a note says what was built then, not what holds now.
 3. Note which files you read, each entry that bears on the request by id with one line on how, and whether anything conflicts. On a conflict, send the conflict message (below) now. Otherwise these lines open the brief:
 
        Prior work: read INDEX.md, storage.md
@@ -114,16 +114,16 @@ You build it yourself. No note, no agents; the run folder holds only the ledger.
 
 ## Full mode
 
-Working paper goes in the run folder `.ariadne/work/<slug>/`, which is untracked: `note.md`, `ledger.md`, reports and review packages.
+Working paper goes in the run folder `.ariadne/work/<slug>/`, which is untracked: `ledger.md`, reports and review packages. The change note goes where `watch start` prints it (`Note:`): `docs/changes/<date>-<slug>.md`, or the folder named by `changes:` in `.ariadne/config.yaml`, so the reasoning behind the change is committed with it. With `notes: off` it stays in the run folder as `note.md`. Commit the note on its own once it is approved, so the branch shows the plan before any code. A note from an earlier change is never edited: a later change writes its own.
 
 | Step | Read first | What happens |
 |---|---|---|
 | 1 Clarify | `references/clarify.md`, or `references/grill.md` for a new feature | Numbered questions with recommended answers, until nothing is open. A new feature is grilled: one question at a time down the design tree |
-| 2 Change note | `references/note.md` | You write `note.md`: decisions, proposed entries, acceptance, tasks in waves. `note-lint` must pass |
+| 2 Change note | `references/note.md` | You write the note: decisions, proposed entries, acceptance, tasks in waves. `note-lint` must pass |
 | 3 Check | `references/check.md` | One checker reads the note cold. Then the user approves it once |
 | 4 Execute | `references/execute.md` | Per wave: executors in parallel, each in its own worktree; merge; suite green |
 | 5 Verify | `references/verify.md` | Per wave: one verifier, plus reviewers where tagged; one fix agent, two rounds at most |
-| 6 Record | below | Write the approved entries |
+| 6 Record | below | Write the approved entries, and the note's Outcome |
 | 7 Final review | `references/verify.md` | One review of the whole branch; skipped when there was one wave |
 
 You write the note yourself. There is no planner agent, because the contracts between tasks must sit in your own context.
@@ -148,7 +148,7 @@ End the report with the proposal, each item numbered with its exact text:
 
 When both checks find nothing, say which entries you checked: `Record: nothing to change (checked api-4, api-7)`.
 
-- **Full mode:** the entries approved with the note are written without asking again. Anything the two checks add is proposed as above.
+- **Full mode:** the entries approved with the note are written without asking again. Anything the two checks add is proposed as above. Then append `## Outcome` to the committed note (`references/note.md`) and commit it with the entries. After the final review, add its result as the Outcome's last line.
 - **Quick mode:** an agreed override is written as its option described. Everything else is proposed as above.
 - **On "yes":** write the entries, run the linter, and commit them as their own commit following the project's conventions.
 - **Nobody answering:** write nothing new into the record. The proposal stays in the final report.
@@ -228,6 +228,7 @@ Stop and correct course if you notice any of these:
 - a grilling that asks two questions in one message, or a question without a recommendation
 - an entry written that the user never saw
 - work declared finished before Record
+- a committed note from an earlier change edited, or the changes folder read without a `Source:` link to follow
 - `Record: nothing to change` without naming the entries checked
 - a record conflict resolved by picking a side, or an entry lost in a merge
 - a branch made before the record merged without a sync

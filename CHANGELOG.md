@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Committed change notes
+- A full run's note is now written to `docs/changes/<date>-<slug>.md` and committed on its own once approved, so the plan sits in the PR from the first commit and the reasoning behind a change outlives its branch. `watch start --mode full` names the path as a `note:` line in the ledger and prints it. `changes:` in `.ariadne/config.yaml` picks another folder; `notes: off` keeps the note untracked in the run folder, as before.
+- At Record the note gets an `## Outcome` section: what was built against the plan, the rulings, how verification went, and the final review's result. It is committed with the record entries.
+- Proposed entries link `Source:` to the note, relative to the area file, so the link works after the branch is deleted. Prior work reads a note only by following such a link from an entry that bears on the request, one hop. The changes folder is never read any other way, and a note is never edited by a later change.
+- Quick mode commits no note: its brief and commit message carry the reasoning.
+- The progress page and the progress hook read the note from the ledger's path.
+
 Grill for new features
 - A new feature or new behaviour is clarified by interview (`references/grill.md`): one question at a time, ordered so a decision others depend on comes first, each with a recommended answer, the other ways weighed and what they cost, and an honest running count. Facts the code or the record can answer are looked up, not asked. Bug fixes, refactors and migrations keep numbered rounds.
 - "grill me", "brainstorm" or "talk it through" asks for it on any change, quick mode included. "enough" or "your call on the rest" ends it, and the remaining recommendations are taken and marked `(assumed)`.

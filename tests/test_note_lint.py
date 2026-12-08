@@ -78,6 +78,11 @@ class NoteLintCase(unittest.TestCase):
     def test_valid_note_passes(self):
         self.assertEqual(self.lint(NOTE), (0, ""))
 
+    def test_an_outcome_after_the_tasks_passes(self):
+        code, out = self.lint(NOTE + "\n## Outcome\nBuilt: T1 as planned\nRulings: none\n"
+                                     "Verified: wave 1 passed\nFinal review: skipped (one wave)\n")
+        self.assertEqual(code, 0, out)
+
     def test_fenced_code_in_a_task(self):
         self.fails("Do: Add `--tag`", "```python\nprint(1)\n```\nDo: Add `--tag`", "ERROR", "T3", "code")
 
