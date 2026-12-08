@@ -1,6 +1,6 @@
 ---
 name: ariadne-onboard
-description: Use when a repository should start keeping a record of its decisions, when asked to onboard a repo to Ariadne, or to distil existing specs, plans and ADRs into docs/areas. Also use to add or correct an area in a repository that is already onboarded.
+description: Use when a repository should start keeping a record of its decisions, when asked to onboard a repo to Ariadne, or to distil existing specs, plans and ADRs into docs/areas. Also use to add or correct an area in a repository that is already onboarded, and to sync a branch made before the record when it merges with the branch that has it.
 ---
 
 # Ariadne onboarding
@@ -133,3 +133,27 @@ Onboarding is finished only when this passes. Then report, with counts taken by 
 ## Running it again
 
 To add an area or correct one, run the same steps for that area only. Never renumber existing ids; new entries continue from the highest number in the file.
+
+## Syncing a branch made before the record
+
+A branch cut before onboarding has no record, and what it decided is not in the shared one. Say the record reached `develop` while three feature branches were open. Each of them gets a sync of its own changes, never a second onboarding of the repository.
+
+**When.** Right after the branch merges the shared branch in (or rebases onto it), before it is pushed or merged back. That merge brings the record and the hook into the branch. If the branch is about to merge into the shared branch without that, merge the shared branch into it first and sync there, so the review sees the record change with the code. If it was already merged without a sync, run the same steps on a new branch cut from the shared branch, with `--merge <merge commit>`.
+
+**Scope.** From the root of the branch's checkout:
+
+    python3 .ariadne/bin/area-sync --onto <shared branch>
+
+It lists only what this branch changed since it split off: files per area, files in no area, documents the branch added, and the authors. Everything else was covered by onboarding. Show the user that list first.
+
+Then, for those files only:
+
+1. **Conflicts.** Read the area file of every area listed, as Prior work does. Where the branch's code contradicts an entry, or builds what an entry dropped or rejected, it is a conflict: the entry may be newer than the branch. Show it by id with the options of the pipeline's conflict message, and wait. An override changes the record as that option describes. Keeping the record means the branch's code changes, which is the branch owner's call: report it, do not edit the code during a sync.
+2. **Map.** For files in no area, propose either a glob on an existing row or a new area, by the rules of step 2. Show the rows and wait. Folders the branch deleted or moved show up as linter errors; their globs follow the code.
+3. **Distil.** The documents the branch added are its sources: distil them into the areas they decide, by step 4, continuing each file's numbers. A decision that shows in the branch's code but has no written reason is an unverified item, never an entry. Ask it as a question naming the commit's author (from `git log`), since only they know the reason.
+4. **Review.** Step 5 as written, limited to this branch's entries and questions.
+5. **Commit.** One commit holding only the record changes, with the trailer `Ariadne-Synced: <the branch's commit before this one>`. The next `area-sync` on this branch sets aside what it covered.
+
+When two synced branches reach the shared branch, the second meets the first's entries under the same ids. That is the ordinary merge case: the pipeline's `references/merge.md`.
+
+The sync is interactive like onboarding. When nobody will answer, run `area-sync`, put its list in the report as pending, and record nothing.

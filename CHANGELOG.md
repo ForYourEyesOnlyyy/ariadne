@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Merging the record
+- `memory/area-merge` resolves merge and rebase conflicts in the areas folder by entry instead of by line. An entry changed on one side takes that side. Two new entries that took the same id both stay: the one already on the shared branch keeps it, the other gets the next free number, and the references its side wrote follow. Index rows merge their terms and globs. An entry both sides changed, or one a side removed, is left for a person. In a rebase, renumbering carries into the later commits.
+- The pipeline's new `references/merge.md` says how agents handle a record conflict: run the helper, fix what a renumbering touched elsewhere, put each real conflict to the user by entry id with who changed what, and run the linter after every merge that touched the record, clean or not.
+- The record's `README.md` template gets a short Merging section, so agents without Ariadne know the rule too.
+
+Syncing branches made before the record
+- `memory/area-sync --onto <branch>` lists what one branch changed since it split off, by area, with files in no area, the documents it added and its authors. `--merge <commit>` does the same for a branch already merged.
+- Onboarding gets a "Syncing a branch" section: when a branch cut before onboarding merges the shared branch in, Ariadne checks its changes against the record, maps its unmapped folders, distils the documents it added, and commits the result with an `Ariadne-Synced:` trailer. The rest of the repository is not onboarded again.
+- `memory/install` vendors both helpers to `.ariadne/bin`. A repository onboarded earlier gets them by running `install` again, which never overwrites its record or settings.
+
 ## 1.2.0 (2026-12-01)
 
 Brief before the first edit

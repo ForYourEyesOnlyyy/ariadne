@@ -3,7 +3,7 @@
 
 Usage: install <repo-root> [--areas DIR] [--opencode] [--gigacode] [--codex]
 
-Copies the hook and the linter to .ariadne/bin, creates the areas folder with an empty
+Copies the hook, the linter and the merge and sync helpers to .ariadne/bin, creates the areas folder with an empty
 index, registers the hook in .claude/settings.json and the linter as git's pre-commit.
 For OpenCode (with --opencode, or when the repository already has .opencode/ or an
 opencode.json) it also adds .opencode/plugins/ariadne-area-hook.js, which runs the same hook.
@@ -134,7 +134,7 @@ def main(argv):
 
     bin_dir = os.path.join(root, ".ariadne", "bin")
     os.makedirs(bin_dir, exist_ok=True)
-    for name in ("area-hook", "area-lint", "areas.py"):
+    for name in ("area-hook", "area-lint", "area-merge", "area-sync", "areas.py"):
         shutil.copy(os.path.join(HERE, name), os.path.join(bin_dir, name))
     with open(os.path.join(root, ".ariadne", ".gitignore"), "w") as f:
         f.write("work/\nruns.jsonl\n")

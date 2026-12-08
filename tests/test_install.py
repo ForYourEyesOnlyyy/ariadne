@@ -39,6 +39,7 @@ class InstallCase(unittest.TestCase):
     def test_fresh_install(self):
         self.install()
         for rel in (".ariadne/bin/area-hook", ".ariadne/bin/area-lint", ".ariadne/bin/areas.py",
+                    ".ariadne/bin/area-merge", ".ariadne/bin/area-sync",
                     "docs/areas/INDEX.md", "docs/areas/README.md", ".git/hooks/pre-commit"):
             self.assertTrue(os.path.exists(self.path(rel)), rel)
         self.assertTrue(os.access(self.path(".git/hooks/pre-commit"), os.X_OK))
@@ -118,7 +119,7 @@ class InstallCase(unittest.TestCase):
         with open(self.path("pyproject.toml"), "w") as f:
             f.write('[tool.ruff]\nline-length = 100\n[tool.ruff.lint]\nselect = ["E", "F", "I", "B", "UP", "SIM"]\n')
         self.install()
-        files = [self.path(".ariadne/bin/" + n) for n in ("area-hook", "area-lint", "areas.py")]
+        files = [self.path(".ariadne/bin/" + n) for n in ("area-hook", "area-lint", "area-merge", "area-sync", "areas.py")]
         for command in (["ruff", "check"], ["ruff", "format", "--check"]):
             p = subprocess.run(command + files, cwd=self.root, capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

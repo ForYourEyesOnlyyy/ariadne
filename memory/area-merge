@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Resolve merge and rebase conflicts in the record by entry, not by line.
+
+Run from inside the repository while a merge or rebase stops on conflicts in the areas
+folder. For each conflicted INDEX.md and area file it merges the three versions git holds
+(base, ours, theirs) entry by entry:
+
+- An entry changed on one side only takes that side's version, including a move between sections.
+- Two different entries that took the same new id both stay. The one already on the shared
+  branch keeps the id; the other gets the next unused number, and the references its own
+  side wrote to it follow.
+- An index row changed on both sides keeps the terms and globs of both, minus any a side removed.
+- An entry changed on both sides in different ways, or removed on one side, is a real conflict.
+  The file is left as git left it, and the conflict is printed for a person to decide.
+
+Resolved files are staged. Exit 0 when nothing is left, 1 when a person has to decide.
+
+Usage: area-merge [--shared REF] [--dry-run]
+
+--shared names the branch the record is shared on (develop, main). Of two entries that
+took the same id, the one REF already holds keeps it. Without it, or when REF holds
+neither, ours keeps the id.
+"""
+
+# Vendored into repositories by Ariadne. It is not the host project's code, so it is
+# exempt from the host's formatter and linters.
+# fmt: off
+# ruff: noqa
+# flake8: noqa
+# mypy: ignore-errors
+
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import areas  # noqa: E402
+
+RENUMBERED = "ariadne-renumbered"  # in the git dir: renumberings made earlier in this rebase
+_ID = r"(?<![\w-]){}(?![\w-])"
+
+
+def git(root, *args, check=False):
+    p = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
+    if check and p.returncode != 0:
+        sys.exit(p.stderr.strip() or "git {} failed".format(" ".join(args)))
+    return p.returncode, p.stdout
+
+
+def git_path(root, name):
+    return os.path.join(root, git(root, "rev-parse", "--git-path", name, check=True)[1].strip())
+
+
+def rebasing(root):
+    return any(os.path.exists(git_path(root, d)) for d in ("rebase-merge", "rebase-apply"))
+
+
+def stage(root, n, path):
+    code, out = git(root, "show", ":{}:{}".format(n, path))
+    return out if code == 0 else None
+
+
+def at_ref(root, ref, path):
+    code, out = git(root, "show", "{}:{}".format(ref, path))
+    return out if code == 0 else None
+
+
+# ---- area files ------------------------------------------------------------------------
+
+class AreaDoc:
+    """An area file as a preamble and sections of entries, each entry kept as its text."""
+
+    def __init__(self, text):
+        self.sections, self.order, raw, pre = [], {}, {}, []
+        current, entry = None, None
+        for line in (text or "").splitlines():
+            if line.startswith("## "):
+                current, entry = line[3:].strip(), None
+                self.sections.append(current)
+                self.order.setdefault(current, [])
+            elif line.startswith("### ") and current is not None:
+                m = re.match(r"^### (\S+):", line)
+                eid = m.group(1) if m else line
+                entry = [line]
+                self.order[current].append(eid)
+                raw[eid] = (current, entry)
+            elif entry is not None:
+                entry.append(line)
+            elif current is None:
+                pre.append(line)
+        self.entries = {eid: (sec, "\n".join(lines).strip()) for eid, (sec, lines) in raw.items()}
+        self.preamble = "\n".join(pre).strip()
+
+    def get(self, eid):
+        return self.entries.get(eid)
+
+
+def number(eid):
+    tail = eid.rpartition("-")[2]
+    return int(tail) if tail.isdigit() else 0
+
+
+def rename_in(text, old, new):
+    """The entry's text with `old` replaced by `new` in its heading and id fields."""
+    out = []
+    for line in text.splitlines():
+        if line.startswith("### ") or re.match(r"^(Related|Supersedes|Retried as):", line):
+            line = re.sub(_ID.format(re.escape(old)), new, line)
+        out.append(line)
+    return "\n".join(out)
+
+
+def apply_renames(doc, renames, only=None):
+    """Rename ids in `doc` (an AreaDoc), touching only entries in `only` when given."""
+    for old, new in renames:
+        fresh = {}
+        for eid, (sec, text) in doc.entries.items():
+            if only is None or eid in only:
+                text = rename_in(text, old, new)
+            fresh[new if eid == old else eid] = (sec, text)
+        doc.entries = fresh
+        for sec in doc.order:
+            doc.order[sec] = [new if e == old else e for e in doc.order[sec]]
+
+
+def merge_area(root, path, base, ours, theirs, shared, earlier):
+    """Return (text or None, notes, conflicts, renames)."""
+    b, o, t = AreaDoc(base), AreaDoc(ours), AreaDoc(theirs)
+    # In a rebase, the commit being replayed (theirs) and its parent (base) still use the ids
+    # an earlier step of the same rebase renumbered.
+    if earlier:
+        apply_renames(b, earlier)
+        apply_renames(t, earlier)
+    notes, conflicts, renames = [], [], []
+
+    collisions = [e for e in sorted(set(o.entries) & set(t.entries), key=number)
+                  if e not in b.entries and o.entries[e][1] != t.entries[e][1]]
+    if collisions:
+        ref_doc = AreaDoc(at_ref(root, shared, path)) if shared else None
+        used = {number(e) for d in (b, o, t) for e in d.entries}
+        if ref_doc:
+            used |= {number(e) for e in ref_doc.entries}
+        stem = os.path.basename(path)[:-3]
+        for eid in collisions:
+            keep = "ours"
+            if ref_doc and ref_doc.get(eid) and ref_doc.get(eid)[1] == t.entries[eid][1]:
+                keep = "theirs"
+            elif not (ref_doc and ref_doc.get(eid) and ref_doc.get(eid)[1] == o.entries[eid][1]):
+                notes.append("NOTE {}: neither side's {} is on {}; ours keeps the id".format(
+                    path, eid, shared or "the shared branch (no --shared given)"))
+            new = "{}-{}".format(stem, max(used) + 1)
+            used.add(number(new))
+            side = t if keep == "ours" else o
+            # The renamed side's own work: entries it added or changed since the base.
+            own = {e for e, v in side.entries.items() if b.get(e) != v}
+            apply_renames(side, [(eid, new)], only=own)
+            renames.append((eid, new, "theirs" if keep == "ours" else "ours"))
+
+    pre = three_way(b.preamble, o.preamble, t.preamble)
+    if pre is CONFLICT:
+        conflicts.append("{}: the title or text above the first section changed on both sides".format(path))
+
+    result = {}
+    for eid in set(b.entries) | set(o.entries) | set(t.entries):
+        got = three_way(b.get(eid), o.get(eid), t.get(eid))
+        if got is CONFLICT:
+            conflicts.append("{}: {} changed on both sides".format(path, eid))
+        elif got is None and b.get(eid) is not None:
+            conflicts.append("{}: {} was removed on one side; nothing is deleted from the record".format(path, eid))
+        elif got is not None:
+            result[eid] = got
+    if conflicts:
+        return None, notes, conflicts, renames
+
+    sections = list(dict.fromkeys(list(areas.SECTIONS) + o.sections + t.sections))
+    blocks = [pre] if pre else []
+    for sec in sections:
+        # Entries the base had keep ours' order; entries new on either side follow, by number.
+        ids = [e for e in o.order.get(sec, []) if e in result and result[e][0] == sec and e in b.entries]
+        ids += sorted((e for e in result if result[e][0] == sec and e not in ids), key=number)
+        if not ids and sec not in o.sections and sec not in t.sections:
+            continue
+        body = "\n\n".join(result[e][1] for e in ids)
+        blocks.append("## {}\n{}".format(sec, body) if body else "## {}".format(sec))
+    return "\n\n".join(blocks) + "\n", notes, conflicts, renames
+
+
+CONFLICT = object()
+
+
+def three_way(base, ours, theirs):
+    if ours == theirs:
+        return ours
+    if ours == base:
+        return theirs
+    if theirs == base:
+        return ours
+    return CONFLICT
+
+
+# ---- the index -------------------------------------------------------------------------
+
+class IndexDoc:
+    def __init__(self, text):
+        self.head, self.rows, self.order, self.tail = [], {}, [], []
+        in_table = False
+        for line in (text or "").splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            is_row = line.startswith("|") and len(cells) >= 3
+            if is_row and (cells[0] == "Area" or set(cells[0]) <= set("-: ")):
+                self.head.append(line)
+                in_table = True
+            elif is_row:
+                link = re.search(r"\]\(([^)\s]+)\)", cells[0])
+                key = link.group(1) if link else cells[0]
+                self.rows[key] = (cells[0], areas.split_list(cells[1]), areas.split_list(cells[2]))
+                self.order.append(key)
+                in_table = True
+            elif in_table:
+                self.tail.append(line)
+            else:
+                self.head.append(line)
+
+
+def merge_list(base, ours, theirs):
+    base = base or []
+    removed = (set(base) - set(ours)) | (set(base) - set(theirs))
+    return [x for x in dict.fromkeys(ours + theirs) if x not in removed]
+
+
+def merge_index(path, base, ours, theirs):
+    b, o, t = IndexDoc(base), IndexDoc(ours), IndexDoc(theirs)
+    conflicts = []
+    head = three_way(b.head, o.head, t.head)
+    tail = three_way(b.tail, o.tail, t.tail)
+    if head is CONFLICT or tail is CONFLICT:
+        conflicts.append("{}: the text around the table changed on both sides".format(path))
+    rows = {}
+    for key in set(b.rows) | set(o.rows) | set(t.rows):
+        bb, oo, tt = b.rows.get(key), o.rows.get(key), t.rows.get(key)
+        got = three_way(bb, oo, tt)
+        if got is CONFLICT and oo and tt:
+            name = oo[0] if (bb and oo[0] != bb[0]) or not bb else tt[0]
+            got = (name, merge_list(bb and bb[1], oo[1], tt[1]), merge_list(bb and bb[2], oo[2], tt[2]))
+        if got is CONFLICT or (got is None and bb is not None):
+            conflicts.append("{}: the row for {} was removed on one side and changed on the other".format(path, key)
+                             if got is CONFLICT else
+                             "{}: the row for {} was removed on one side".format(path, key))
+        elif got is not None:
+            rows[key] = got
+    if conflicts:
+        return None, conflicts
+    order = [k for k in o.order if k in rows] + [k for k in t.order if k in rows and k not in o.order]
+    lines = list(head) + ["| {} | {} | {} |".format(n, ", ".join(te), ", ".join(gl))
+                          for n, te, gl in (rows[k] for k in order)] + list(tail)
+    return "\n".join(lines).rstrip("\n") + "\n", []
+
+
+# ---- main ------------------------------------------------------------------------------
+
+def load_earlier(root):
+    if not rebasing(root):
+        try:
+            os.remove(git_path(root, RENUMBERED))
+        except OSError:
+            pass
+        return {}
+    found = {}
+    try:
+        with open(git_path(root, RENUMBERED)) as f:
+            for line in f:
+                path, old, new = line.split()
+                found.setdefault(path, []).append((old, new))
+    except OSError:
+        pass
+    return found
+
+
+def main(argv):
+    root = areas.repo_root(os.getcwd())
+    shared = argv[argv.index("--shared") + 1] if "--shared" in argv else None
+    dry = "--dry-run" in argv
+    folder = areas.areas_dir(root)
+    _, out = git(root, "ls-files", "-u", "--", folder + "/")
+    paths = sorted({line.split("\t", 1)[1] for line in out.splitlines() if "\t" in line})
+    if not paths:
+        print("No conflicted files in {}/.".format(folder))
+        return 0
+
+    earlier = load_earlier(root)
+    left, renumbered = [], []
+    for path in paths:
+        base, ours, theirs = (stage(root, n, path) for n in (1, 2, 3))
+        name = os.path.basename(path)
+        if os.path.dirname(path) != folder or not name.endswith(".md") or name == "README.md":
+            left.append("{}: not an index or area file; resolve it by hand".format(path))
+            continue
+        if ours is None or theirs is None:
+            left.append("{}: deleted on one side; nothing is deleted from the record".format(path))
+            continue
+        if name == "INDEX.md":
+            text, conflicts = merge_index(path, base, ours, theirs)
+            notes, renames = [], []
+        else:
+            text, notes, conflicts, renames = merge_area(root, path, base, ours, theirs, shared,
+                                                         earlier.get(path, []))
+        for note in notes:
+            print(note)
+        if conflicts:
+            left += conflicts
+            continue
+        for old, new, side in renames:
+            print("RENUMBERED {}: {} from {} is now {}".format(path, old, side, new))
+            renumbered.append((path, old, new, side))
+        if not dry:
+            with open(os.path.join(root, path), "w") as f:
+                f.write(text)
+            git(root, "add", "--", path, check=True)
+        print("RESOLVED {}".format(path))
+
+    if renumbered and not dry and rebasing(root):
+        with open(git_path(root, RENUMBERED), "a") as f:
+            for path, old, new, side in renumbered:
+                if side != "theirs":
+                    continue
+                # Only the replayed side (theirs) carries the old id into later steps.
+                f.write("{} {} {}\n".format(path, old, new))
+    for path, old, new, _ in renumbered:
+        print("CHECK: where the renumbered side names {} elsewhere (other area files, code comments, "
+              "its commit messages), it now means {}. Find them: git grep -n -w {}".format(old, new, old))
+    for item in left:
+        print("CONFLICT " + item)
+    if left:
+        print("Resolve these with a person: show both versions (git show :2:<file>, git show :3:<file>) "
+              "by entry id and ask which holds. Then run this again.")
+        return 1
+    print("Run the linter next: python3 .ariadne/bin/area-lint")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
