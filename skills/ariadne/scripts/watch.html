@@ -380,9 +380,10 @@ details.more[open] summary::after { transform: rotate(90deg); }
 
   function waveBlock(r, w, i, many) {
     var n = w.tasks.length, pieces = n + " piece" + (n === 1 ? "" : "s");
+    var verb = w.tasks.every(function (t) { return t.status === "pending"; }) ? "Getting ready to build" : "Building";
     var view = {
       pending: ["future", i ? "Starts after wave " + r.waves[i - 1].n + " passes its checks" : "Not started yet"],
-      building: ["active", n > 1 ? "Building " + pieces + " at the same time" : "Building"],
+      building: ["active", n > 1 ? verb + " " + pieces + " at the same time" : verb],
       verifying: ["active", "Built. Now being checked"],
       fixing: ["fixing", "The checks found a problem. Fixing it"],
       passed: ["done", "Done and checked"],

@@ -166,7 +166,11 @@ def parse_events(lines):
     return agents
 
 
-def wave_state(n, tasks, agents, based, design):
+def wave_state(n, tasks, agents, based, design, moved_on=False):
+    """The state of wave n. `moved_on` says the run has gone past this wave: a later wave has
+    started, or the run has left the build step. The pipeline moves on only once a wave passes
+    (a ruling, a fix the orchestrator made itself or a recheck the log missed can all end a
+    wave without a clean reply on record), so such a wave counts as passed unless it stopped."""
     ids = {t["id"] for t in tasks}
     verify = [a for a in agents if a["role"] in ("verifier", "reviewer") and
               (a.get("wave") == n or a.get("task") in ids) and a.get("lens") != "final"]
@@ -196,13 +200,16 @@ def wave_state(n, tasks, agents, based, design):
                 (a.get("start") or "") >= (fixes[-1].get("end") or "") for a in latest.values()) else "fixing"
         else:
             status = "passed"
-        for t in out_tasks:
-            if t["status"] in ("done", "concerns"):
-                t["status"] = "verified" if status == "passed" else "merged"
     elif based or any(t["status"] != "pending" for t in out_tasks):
         status = "building"
     else:
         status = "pending"
+    if moved_on and status in ("building", "verifying", "fixing"):
+        status = "passed"
+    if status not in ("pending", "building"):
+        for t in out_tasks:
+            if t["status"] in ("done", "concerns"):
+                t["status"] = "verified" if status == "passed" else "merged"
     return {"n": n, "status": status, "design_review": n in design, "tasks": out_tasks,
             "fix_rounds": len(fixes)}
 
@@ -248,9 +255,14 @@ def run_state(root, slug, runs_log):
 
     waves = []
     numbers = sorted({t["wave"] for t in tasks} | set(ledger["wave_bases"]), key=int)
-    for n in numbers:
-        waves.append(wave_state(n, [t for t in tasks if t["wave"] == n], agents,
-                                n in ledger["wave_bases"], design))
+    past_build = done or (mode == "full" and current in names and
+                          names.index(current) > names.index("execute"))
+    later_started = False
+    for n in reversed(numbers):
+        w = wave_state(n, [t for t in tasks if t["wave"] == n], agents,
+                       n in ledger["wave_bases"], design, moved_on=past_build or later_started)
+        later_started = later_started or w["status"] != "pending"
+        waves.insert(0, w)
 
     dispatches, findings = {}, {"blocker": 0, "warning": 0, "info": 0}
     for a in agents:

@@ -299,6 +299,39 @@ class StateTest(RunCase):
         self.assertEqual(run["rulings"], 1)
         self.assertEqual(run["dispatches"]["executor"], 4)
 
+    def test_a_wave_with_open_findings_passes_once_the_next_wave_starts(self):
+        # The orchestrator settled wave 1's warning without a logged fix and recheck
+        # (a ruling, or a fix it made itself), then started wave 2.
+        folder, note = self.full_run_to_wave_two()
+        with open(os.path.join(folder, "ledger.md"), "a") as f:
+            f.write("wave 2 base: def\n")
+        w1, w2 = self.run_state()["waves"]
+        self.assertEqual(w1["status"], "passed")
+        self.assertEqual([t["status"] for t in w1["tasks"]], ["verified", "verified"])
+        self.assertEqual((w2["status"], w2["tasks"][0]["status"]), ("building", "pending"))
+
+    def test_every_wave_passes_once_the_run_leaves_the_build_step(self):
+        folder, note = self.full_run_to_wave_two()
+        with open(os.path.join(folder, "ledger.md"), "a") as f:
+            f.write("wave 2 base: def\n")
+        self.dispatch("executor", [note, "task: T3"], reply="DONE")
+        self.dispatch("verifier", [note, "wave: 2", "package: {}/wave2.diff".format(folder)], reply="BLOCKER 1, WARNING 0, INFO 0")
+        self.assertEqual(self.run_state()["waves"][1]["status"], "fixing")
+        self.cli("step", "rate", "record")
+        run = self.run_state()
+        self.assertEqual([w["status"] for w in run["waves"]], ["passed", "passed"])
+        self.assertEqual([t["status"] for w in run["waves"] for t in w["tasks"]], ["verified"] * 3)
+
+    def test_a_stopped_wave_stays_stopped_when_the_run_moves_on(self):
+        folder, note = self.full_run_to_wave_two()
+        findings = "findings: {}/wave1-findings.md".format(folder)
+        recheck = "recheck: {}/wave1-findings.md".format(folder)
+        for _ in range(2):
+            self.dispatch("executor", [note, findings], reply="DONE")
+            self.dispatch("verifier", [note, "wave: 1", recheck], reply="BLOCKER 0, WARNING 1, INFO 0")
+        self.cli("step", "rate", "record")
+        self.assertEqual(self.run_state()["waves"][0]["status"], "stopped")
+
     def test_approval_shows_as_waiting(self):
         self.open_run()
         self.cli("step", "rate", "approval")
