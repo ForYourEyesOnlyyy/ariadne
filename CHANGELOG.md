@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Keeping copied scripts current
+- Every script `install` copies into a repository (`.ariadne/bin/*`, the OpenCode plugin, the Codex and GigaCode hooks) now carries an `Ariadne-Version:` line naming the Ariadne it came from.
+- `install <repo> --check` lists the copied scripts that are older than the installed Ariadne, or carry no version, and exits 1 if there are any.
+- `install <repo> --upgrade` rewrites those scripts in place and adds helpers `.ariadne/bin` gained since. It adds no adapter the repository did not have, leaves a script from a newer Ariadne alone, and touches no record, setting or git hook.
+- `watch start` runs the check, so a pipeline run prints a `NOTE:` when the repository's scripts are behind. The agent raises it in the brief and runs the upgrade only once the user agrees.
+
+Upgrading
+- Scripts copied before this release have no version line, so `--check` reports them all as unstamped until the first `--upgrade`.
+
 ## 1.3.0 (2026-12-08)
 
 Committed change notes

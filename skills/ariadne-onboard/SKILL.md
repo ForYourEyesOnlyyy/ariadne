@@ -55,6 +55,8 @@ Run `python3 MODULE/install REPO`. Add `--areas <dir>` only if the user wants th
 
 Act on every line it prints that starts with `ACTION` (for example, adding the linter to `.pre-commit-config.yaml`), and relay every `NOTE` to the user.
 
+The copied scripts name the Ariadne they came from on an `Ariadne-Version:` line. When the repository was onboarded with an older Ariadne, `python3 MODULE/install REPO --upgrade` refreshes them in place and touches nothing else; `--check` only reports. Commit the refreshed scripts on their own.
+
 Add one row per agreed area to `INDEX.md`, and create each area file from `MODULE/templates/area.md` with its title filled in. Run `python3 .ariadne/bin/area-lint` and fix what it reports. Commit this on its own, following the project's own conventions for commit messages. If the project's commit hooks reject the commit, read why and fix the cause; do not bypass the hooks. The copied scripts are exempt from formatters and linters by their own headers, but the hooks may need the project's tooling installed in this checkout.
 
 From here the hook is active and the repository is usable, with an empty record.
