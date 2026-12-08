@@ -160,7 +160,45 @@ details.more[open] summary::after { transform: rotate(90deg); }
 .blank svg { width: 4.5rem; height: 3.6rem; color: var(--label); margin-bottom: 1rem; }
 .blank h1 { font-size: 1.375rem; margin: 0 0 .375rem; color: var(--label); }
 
-/* Motion: a changed element materialises from where it is; nothing loops slowly. */
+/* Motion. A changed element materialises from where it is. Work in progress moves: the thread
+   runs ahead of the current step, the step breathes, rows being built shimmer. Every loop takes
+   its phase from the clock (--ph-*, set on each render), so a re-render never restarts it. */
+.rail .flow { position: absolute; top: 0; bottom: 0; border-radius: 2px; overflow: hidden; }
+.rail .flow::after { content: ""; position: absolute; inset: 0; width: 300%; left: -200%;
+  background: linear-gradient(90deg, transparent 0 33.3%, color-mix(in srgb, var(--blue) 75%, transparent) 50%, transparent 66.6% 100%);
+  animation: flow 1.6s linear infinite; animation-delay: var(--ph-flow); }
+@keyframes flow { to { transform: translateX(66.6%); } }
+.step.active .node::before, .step.waiting .node::before { content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  border: 2px solid var(--blue); opacity: 0; animation: ring 2s var(--spring) infinite; animation-delay: var(--ph-ring); }
+.step.waiting .node::before { border-color: var(--orange); animation-duration: 2.6s; animation-delay: var(--ph-wait); }
+@keyframes ring { 0% { opacity: .55; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.6); } }
+.tick { stroke-dasharray: 12; stroke-dashoffset: 0; }
+.enter .tick, .swap .tick { animation: draw .45s .15s ease-out both; }
+@keyframes draw { from { stroke-dashoffset: 12; } }
+.task.busy { isolation: isolate; }
+.task.busy::after { content: ""; position: absolute; inset: 1px -.875rem; z-index: -1; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--blue) 9%, transparent) 50%, transparent 70%) 0 0 / 250% 100%;
+  animation: shimmer 1.8s linear infinite; animation-delay: var(--ph-shimmer); }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.task.fixing::after { background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--orange) 11%, transparent) 50%, transparent 70%); }
+.now { position: relative; overflow: hidden; }
+.now.busy::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--blue), transparent) 0 0 / 40% 100% no-repeat;
+  animation: sweep 1.4s ease-in-out infinite; animation-delay: var(--ph-sweep); }
+@keyframes sweep { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+.now.waiting .dotbig { animation: breathe 2.6s ease-in-out infinite; animation-delay: var(--ph-wait); }
+@keyframes breathe { 50% { transform: scale(1.35); opacity: .6; } }
+.live.on i { animation: breathe 2.6s ease-in-out infinite; }
+.meter { height: .25rem; border-radius: 2px; background: var(--fill); overflow: hidden; margin: .25rem 0 1rem; }
+.meter .fill { height: 100%; border-radius: 2px; background: var(--green); transform-origin: left center; transition: transform .8s var(--spring); }
+.wv:not(:last-child)::after { content: ""; position: absolute; left: calc(1rem - 1px); top: 2.25rem; bottom: .25rem; width: 2px; border-radius: 1px;
+  background: var(--green); transform-origin: top; transform: scaleY(0); transition: transform .7s var(--spring); }
+.wv.done:not(:last-child)::after { transform: scaleY(1); }
+.wv.done:not(:last-child)::before { background: var(--fill); }
+.finish { position: relative; overflow: hidden; }
+.finish::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(110deg, transparent 35%, color-mix(in srgb, var(--green) 22%, transparent) 50%, transparent 65%) 0 0 / 250% 100%;
+  animation: shimmer 1.2s ease-out 1 both; }
 .enter { animation: enter .55s var(--spring) both; }
 @keyframes enter { from { opacity: 0; transform: scale(.96); } }
 .swap { animation: swap .45s var(--spring) both; }
@@ -170,7 +208,10 @@ details.more[open] summary::after { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   .enter, .swap { animation: fade .2s ease both; }
   @keyframes fade { from { opacity: 0; } }
-  .rail .fill { transition: none; }
+  .rail .fill, .meter .fill, .wv:not(:last-child)::after { transition: none; }
+  .rail .flow, .task.busy::after, .now.busy::after, .finish::after,
+  .step.active .node::before, .step.waiting .node::before { display: none; }
+  .now.waiting .dotbig, .live.on i, .enter .tick, .swap .tick { animation: none; }
   .spin { animation: none; border-right-color: currentColor; width: .4375rem; height: .4375rem; background: currentColor; }
   nav.runs a:active { transform: none; }
 }
@@ -229,12 +270,12 @@ details.more[open] summary::after { transform: rotate(90deg); }
   var WHO = { scout: "Explorer", executor: "Builder", checker: "Plan reviewer", verifier: "Tester", reviewer: "Code reviewer" };
   // The pipeline's steps, folded into the few a person cares about.
   var STAGES = {
-    full: [["Plan", ["prior-work", "brief", "clarify", "note"]], ["Review plan", ["check"]], ["Your OK", ["approval"]],
+    full: [["Plan", ["prior-work", "brief", "grill", "clarify", "note"]], ["Review plan", ["check"]], ["Your OK", ["approval"]],
            ["Build", ["execute"]], ["Wrap up", ["record", "final-review"]], ["Done", ["done"]]],
-    quick: [["Find the code", ["prior-work", "locate"]], ["Your OK", ["brief"]], ["Write a test", ["test"]], ["Build", ["build"]], ["Run checks", ["checks"]],
+    quick: [["Find the code", ["prior-work", "locate"]], ["Your OK", ["brief", "grill"]], ["Write a test", ["test"]], ["Build", ["build"]], ["Run checks", ["checks"]],
             ["Wrap up", ["record"]], ["Done", ["done"]]]
   };
-  var DOING = { brief: "Waiting for you to check the approach", clarify: "Asking about the request", note: "Writing the plan", check: "Reviewing the plan",
+  var DOING = { brief: "Waiting for you to check the approach", grill: "Waiting for your answer on the design", clarify: "Asking about the request", note: "Writing the plan", check: "Reviewing the plan",
     approval: "Waiting for you to approve the plan", execute: "Building", record: "Writing down the decisions made",
     "final-review": "Checking the whole change one last time", locate: "Finding the code to change",
     test: "Writing a test for the change", build: "Making the change", checks: "Running the project's checks" };
@@ -270,8 +311,16 @@ details.more[open] summary::after { transform: rotate(90deg); }
     if (open) detailsOpen = open.open;
     shell.className = "shell" + (runs.length > 1 ? " multi" : "");
     shell.innerHTML = html;
+    phase();
     animate();
     tick();
+  }
+
+  // Each loop's place in its cycle, from the clock, so a re-render picks it up where it was.
+  var LOOPS = { flow: 1600, ring: 2000, wait: 2600, shimmer: 1800, sweep: 1400 };
+  function phase() {
+    var t = Date.now();
+    for (var name in LOOPS) shell.style.setProperty("--ph-" + name, -(t % LOOPS[name]) + "ms");
   }
 
   function animate() {
@@ -279,7 +328,11 @@ details.more[open] summary::after { transform: rotate(90deg); }
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i], key = n.getAttribute("data-k"), sig = n.getAttribute("data-s");
       next[key] = sig;
-      if (seen && seen[key] !== sig) n.classList.add(seen[key] === undefined ? "enter" : "swap");
+      if (!seen || seen[key] === sig) continue;
+      // data-a names the animation for a change in place, and an empty one means none.
+      var how = n.getAttribute("data-a");
+      if (how === null) n.classList.add(seen[key] === undefined ? "enter" : "swap");
+      else if (how && seen[key] !== undefined) n.classList.add(how);
     }
     seen = next;
     // Bars then grow to their new value, so progress reads as continuous.
@@ -341,7 +394,7 @@ details.more[open] summary::after { transform: rotate(90deg); }
 
   function hero(r) {
     var end = r.ended ? ' data-end="' + esc(r.ended) + '"' : "";
-    var h = '<section class="card hero"><div class="hero-top"><div class="titles"><div class="eyebrow">' + pill(RUN, r.status, true, "status:" + r.slug) +
+    var h = '<section class="card hero"' + k("hero:" + r.slug, r.status) + ' data-a="' + (r.status === "done" ? "finish" : "") + '"' + '><div class="hero-top"><div class="titles"><div class="eyebrow">' + pill(RUN, r.status, true, "status:" + r.slug) +
       '</div><h1 class="' + (r.request ? "" : "untitled") + '">' + esc(r.request || "Untitled change") + "</h1></div>" +
       (r.started ? '<div class="elapsed"><div class="clock" data-since="' + esc(r.started) + '"' + end + '></div><div class="cap">' +
         (r.status === "done" ? "Took" : "So far") + "</div></div>" : "") + "</div>";
@@ -349,16 +402,19 @@ details.more[open] summary::after { transform: rotate(90deg); }
     st.forEach(function (s, i) { if (s.state !== "pending") last = i; });
     var span = (100 / n / 2) + "%";
     h += '<div class="rail" style="grid-template-columns:repeat(' + n + ',minmax(0,1fr))"><div class="track" style="left:' + span + ";right:" + span +
-      '"><div class="fill"' + fill("rail:" + r.slug, n > 1 ? last / (n - 1) : 1) + "></div></div>" +
+      '"><div class="fill"' + fill("rail:" + r.slug, n > 1 ? last / (n - 1) : 1) + "></div>" +
+      (r.status === "running" && n > 1 && last < n - 1 ? '<div class="flow" style="left:' + (100 * last / (n - 1)) + "%;width:" + (100 / (n - 1)) + '%"></div>' : "") +
+      "</div>" +
       st.map(function (s) {
         return '<div class="step ' + s.state + '"><div class="node"' + k("step:" + r.slug + ":" + s.label, s.state) + ">" +
-          (s.state === "done" ? '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-4.8" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>' : "") +
+          (s.state === "done" ? '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path class="tick" d="M2.5 6.2l2.3 2.3 4.7-4.8" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>' : "") +
           '</div><div class="name">' + esc(s.label) + '</div><div class="when">' + (s.t ? clock(s.t) : "") + "</div></div>";
       }).join("") + "</div>";
     var cls = r.status === "done" ? "done" : r.status === "waiting" ? "waiting" : r.status === "stale" ? "" : "busy";
     var text = doing(r);
     h += '<div class="now ' + cls + '"' + k("now:" + r.slug, text) + ">" + (cls === "busy" ? '<span class="spin"></span>' : '<span class="dotbig"></span>') +
-      "<span>" + esc(text) + "</span>" + (r.status === "done" && r.ended ? '<span class="sub">at ' + clock(r.ended) + "</span>" : "") + "</div></section>";
+      "<span>" + esc(text) + "</span>" + (r.status === "done" && r.ended ? '<span class="sub">at ' + clock(r.ended) + "</span>" :
+      r.current === "grill" && r.decisions ? '<span class="sub">' + r.decisions + " decision" + (r.decisions > 1 ? "s" : "") + " made</span>" : "") + "</div></section>";
     return h;
   }
 
@@ -368,6 +424,7 @@ details.more[open] summary::after { transform: rotate(90deg); }
       var total = 0, doneCount = 0, many = r.waves.length > 1;
       r.waves.forEach(function (w) { w.tasks.forEach(function (t) { total++; if (taskState(t, w) === "done") doneCount++; }); });
       h += '<section class="card section"><h2>' + (r.status === "done" ? "What was built" : "What’s being built") + "<small>" + doneCount + " of " + total + " done</small></h2>" +
+        '<div class="meter"><div class="fill"' + fill("built:" + r.slug, total ? doneCount / total : 0) + "></div></div>" +
         (many ? '<p class="intro">The work is split into ' + r.waves.length + " waves. Pieces in the same wave are built at the same time. Each wave starts only after the one before it passes its checks.</p>" : "") +
         '<ol class="waves">' + r.waves.map(function (w, i) { return waveBlock(r, w, i, many); }).join("") + "</ol></section>";
     } else if (r.mode === "full" && r.status !== "done") {
@@ -390,13 +447,13 @@ details.more[open] summary::after { transform: rotate(90deg); }
       stopped: ["stuck", "Still failing after two fixes. Needs you"]
     }[w.status] || ["future", ""];
     if (r.status === "done" && w.status !== "stopped") view = ["done", "Done and checked"];
-    var mark = view[0] === "done" ? '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-4.8" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>' : esc(w.n);
+    var mark = view[0] === "done" ? '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path class="tick" d="M2.5 6.2l2.3 2.3 4.7-4.8" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>' : esc(w.n);
     return '<li class="wv ' + view[0] + '"><div class="num"' + k("wave:" + r.slug + ":" + w.n, view[0]) + ">" + mark + "</div><div>" +
       '<div class="head"><b>' + (many ? "Wave " + esc(w.n) : "The change") + "</b><span>" + esc(view[1]) + "</span></div>" +
       '<div class="box">' + w.tasks.map(function (t) {
         var s = taskState(t, w);
         var d = t.start ? '<span class="dur" data-since="' + esc(t.start) + '"' + (t.end ? ' data-end="' + esc(t.end) + '"' : "") + "></span>" : '<span class="dur"></span>';
-        return '<div class="task"><span class="nm">' + esc(t.name) + "</span>" + pill(TASK, s, false, "task:" + r.slug + ":" + t.id) + d + "</div>";
+        return '<div class="task' + (BUSY[s] ? " busy " + s : "") + '"><span class="nm">' + esc(t.name) + "</span>" + pill(TASK, s, false, "task:" + r.slug + ":" + t.id) + d + "</div>";
       }).join("") + "</div></div></li>";
   }
 

@@ -2,6 +2,8 @@
 
 Settle what the request leaves open, at the lowest cost to the user.
 
+This is the form for fixes, refactors and migrations. A new feature or new behaviour is grilled instead, one question at a time (`references/grill.md`), and so is any request where the user asks to be grilled or to brainstorm.
+
 The first round goes in the brief's message, after its lines (see Brief in the skill). Later rounds are messages of their own.
 
 If the request and the code leave nothing open, the brief says `Nothing open.` in place of questions, and the answer to the brief takes you to the change note.

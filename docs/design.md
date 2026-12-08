@@ -226,7 +226,7 @@ Brief   prior work, mode, plan, why, instead of; stop until the user answers
 
 **Full mode:**
 
-1. **Clarify.** Rounds of numbered questions, each with a recommended answer worded so "yes" accepts it. Facts come from the code, never from the user. If nothing is open, say so and move on.
+1. **Clarify.** Rounds of numbered questions, each with a recommended answer worded so "yes" accepts it. Facts come from the code, never from the user. If nothing is open, say so and move on. A new feature is grilled instead: one question per message, down the tree of decisions so a choice others depend on comes first, each with a recommendation and the other ways weighed. Two days of use on OpenCode showed that rounds of five settle a feature's design too quietly: the user saw recommendations accepted in bulk, not the design being made. Each answer goes to the ledger as a `Decision:` line, so the page can count them and a compaction loses none.
 2. **Change note.** One file replaces spec and plan: the request, the entries consulted, numbered decisions, discretion, deferred ideas, acceptance lines, and tasks grouped into waves. Tasks are directive prose with owned files, exact signatures produced and consumed, a check command and a done condition. No code. The main agent writes it, so the contracts between tasks sit in its own context. **(v2)** Each decision that passes the entry gate is marked as a proposed entry, with its text.
 3. **Check.** `note-lint` enforces the format mechanically. One checker agent then reads the note cold for coverage, honest dependencies and file ownership, and plausible risk tags. **(v2)** It also reads the touched areas' entries and reports any conflict the note does not declare. The user then approves the note once, which covers the plan and the proposed entries.
 4. **Execute.** Tasks run in waves. A wave is a set of tasks with no dependency among them and no file in common, dispatched in parallel, each in its own git worktree. Each executor reads the note's header and its own task, replies with a status word and a short message, and leaves a report file.
@@ -313,6 +313,7 @@ A run can be followed live in a browser. `scripts/watch start` opens the run fol
 - Read-only. It binds to localhost, checks the Host header, and serves no file by path.
 - It exits after ten idle minutes once no run is active, or on `watch stop`. `watch: off` in the config turns it off.
 - Quick mode is shown too, with its own rail, because a run folder with a ledger costs one command.
+- Work in progress moves: a thread runs ahead of the current step, rows being built shimmer, finished steps draw their check marks. Loops take their phase from the clock, so a re-render does not restart them, and reduced motion turns them off.
 
 ## 9. Measurement
 

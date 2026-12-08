@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Grill for new features
+- A new feature or new behaviour is clarified by interview (`references/grill.md`): one question at a time, ordered so a decision others depend on comes first, each with a recommended answer, the other ways weighed and what they cost, and an honest running count. Facts the code or the record can answer are looked up, not asked. Bug fixes, refactors and migrations keep numbered rounds.
+- "grill me", "brainstorm" or "talk it through" asks for it on any change, quick mode included. "enough" or "your call on the rest" ends it, and the remaining recommendations are taken and marked `(assumed)`.
+- Each answer is logged to the ledger as `Decision: D-n ...`. The interview closes with the design in one message, which becomes the note's Decisions and Deferred.
+- When nobody will answer, nothing is grilled.
+- The progress page has a Grill step, shows "Needs you" while it waits for an answer, and counts the decisions made.
+
+Motion on the progress page
+- A thread runs along the rail from the current step toward the next, and the current step breathes. A step waiting on you breathes slower, in orange.
+- Check marks draw themselves when a step or a wave finishes, and the line between waves fills downward.
+- Rows being built shimmer, in orange while being fixed. A thin bar sweeps under the "now" line while work is going on.
+- "What's being built" has a bar that fills as pieces are done, and the summary card gets a single sheen when the run finishes.
+- Every loop takes its phase from the clock, so a page update never restarts it. With reduced motion set, all of it is off.
+
 ## 1.2.1 (2026-12-08)
 
 Merging the record

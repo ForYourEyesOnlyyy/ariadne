@@ -274,8 +274,8 @@ class StateTest(RunCase):
         folder, note = self.full_run_to_wave_two()
         run = self.run_state()
         self.assertEqual(run["current"], "execute")
-        self.assertEqual([s["state"] for s in run["rail"]][:8],
-                         ["done", "done", "done", "done", "done", "done", "active", "pending"])
+        self.assertEqual([s["state"] for s in run["rail"]][:9],
+                         ["done", "done", "done", "done", "done", "done", "done", "active", "pending"])
         w1, w2 = run["waves"]
         self.assertEqual(w1["status"], "fixing")
         self.assertEqual([t["status"] for t in w1["tasks"]], ["merged", "merged"])
@@ -356,9 +356,28 @@ class StateTest(RunCase):
         self.cli("step", "q", "checks")
         rail = self.run_state("q")["rail"]
         self.assertEqual([s["key"] for s in rail],
-                         ["prior-work", "locate", "brief", "test", "build", "checks", "record", "done"])
+                         ["prior-work", "locate", "brief", "grill", "test", "build", "checks", "record", "done"])
         self.assertEqual([s["state"] for s in rail],
-                         ["done", "done", "done", "done", "done", "active", "pending", "pending"])
+                         ["done", "done", "done", "done", "done", "done", "active", "pending", "pending"])
+
+    def test_a_grilling_waits_on_the_user_and_counts_its_decisions(self):
+        folder = self.open_run("f", "full")
+        self.cli("step", "f", "brief")
+        self.cli("step", "f", "grill")
+        with open(os.path.join(folder, "ledger.md"), "a") as f:
+            f.write("Decision: D-1 limits are per account (user)\nDecision: D-2 fail at once with 429 (user)\n")
+        run = self.run_state("f")
+        self.assertEqual((run["status"], run["current"], run["decisions"]), ("waiting", "grill", 2))
+        self.assertEqual(next(s for s in run["rail"] if s["key"] == "grill")["state"], "waiting")
+        self.edit(".ariadne", "work", "f", "note.md")
+        run = self.run_state("f")
+        self.assertEqual((run["status"], run["current"]), ("running", "note"))
+
+    def test_an_edit_after_a_quick_grilling_moves_the_page_on(self):
+        self.open_run("q", "quick")
+        self.cli("step", "q", "grill")
+        self.edit("src", "export.py")
+        self.assertEqual(self.run_state("q")["current"], "build")
 
     def edit(self, *parts):
         self.run_hook({"tool_name": "Edit", "hook_event_name": "PostToolUse", "cwd": self.root,

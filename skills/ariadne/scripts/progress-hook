@@ -41,8 +41,8 @@ MODE = re.compile(r"^mode:\s*(\S+)")
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*$|[._-](test|spec)s?\.[^/]+$")
 STALE_SECONDS = 2 * 3600
 # Steps the hook may move a run to, after the steps a run may be at for that move.
-QUICK_ORDER = ("locate", "brief", "test", "build", "checks", "record", "done")
-FULL_ORDER = ("brief", "clarify", "note", "check", "approval", "execute", "record", "final-review", "done")
+QUICK_ORDER = ("locate", "brief", "grill", "test", "build", "checks", "record", "done")
+FULL_ORDER = ("brief", "grill", "clarify", "note", "check", "approval", "execute", "record", "final-review", "done")
 
 
 def now():
@@ -206,14 +206,14 @@ def edited(event, root):
         return
     if rel.startswith(".ariadne/"):
         if mode == "full" and path == os.path.realpath(os.path.join(folder, "note.md")):
-            move_to(folder, "note", FULL_ORDER, (None, "brief", "clarify"))
+            move_to(folder, "note", FULL_ORDER, (None, "brief", "grill", "clarify"))
         return
     if mode != "quick":
         return
     if TEST_PATH.search(rel):
-        move_to(folder, "test", QUICK_ORDER, (None, "locate", "brief"))
+        move_to(folder, "test", QUICK_ORDER, (None, "locate", "brief", "grill"))
     else:
-        move_to(folder, "build", QUICK_ORDER, (None, "locate", "brief", "test"))
+        move_to(folder, "build", QUICK_ORDER, (None, "locate", "brief", "grill", "test"))
 
 
 def handback(event, root):

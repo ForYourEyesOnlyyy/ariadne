@@ -33,13 +33,13 @@ PAGE = os.path.join(HERE, "watch.html")
 FIRST_PORT, PORT_TRIES = 4747, 20
 STALE_SECONDS = 2 * 3600
 
-WAITS = ("brief", "approval")
+WAITS = ("brief", "grill", "approval")
 
 RAILS = {
-    "full": [("prior-work", "Prior work"), ("brief", "Brief"), ("clarify", "Clarify"), ("note", "Change note"),
+    "full": [("prior-work", "Prior work"), ("brief", "Brief"), ("grill", "Grill"), ("clarify", "Clarify"), ("note", "Change note"),
              ("check", "Check"), ("approval", "Approval"), ("execute", "Waves"),
              ("record", "Record"), ("final-review", "Final review"), ("done", "Done")],
-    "quick": [("prior-work", "Prior work"), ("locate", "Locate"), ("brief", "Brief"),
+    "quick": [("prior-work", "Prior work"), ("locate", "Locate"), ("brief", "Brief"), ("grill", "Grill"),
               ("test", "Failing test"), ("build", "Build"),
               ("checks", "Checks"), ("record", "Record"), ("done", "Done")],
 }
@@ -92,7 +92,7 @@ def read_lines(path):
 
 
 def parse_ledger(lines):
-    out = {"steps": [], "wave_bases": [], "rulings": 0, "tail": []}
+    out = {"steps": [], "wave_bases": [], "rulings": 0, "decisions": 0, "tail": []}
     for line in lines:
         s = line.strip()
         m = STEP.match(s)
@@ -107,6 +107,8 @@ def parse_ledger(lines):
             out["wave_bases"].append(m.group(1))
         if s.startswith("Ruling:"):
             out["rulings"] += 1
+        if s.startswith("Decision:"):
+            out["decisions"] += 1
     out["tail"] = [l for l in lines if l.strip() and not STEP.match(l.strip())][-14:]
     return out
 
@@ -298,7 +300,7 @@ def run_state(root, slug, runs_log):
         "ended": utc(ended) if ended else None, "last_activity": utc(last_activity) if last_activity else None,
         "rail": rail, "waves": waves, "agents": agents,
         "running": [a for a in agents if not a.get("end")] if not done else [],
-        "dispatches": dispatches, "findings": findings, "rulings": ledger["rulings"],
+        "dispatches": dispatches, "findings": findings, "rulings": ledger["rulings"], "decisions": ledger["decisions"],
         "fix_rounds": sum(w["fix_rounds"] for w in waves), "tail": ledger["tail"],
         "run_log": logged,
     }
