@@ -13,9 +13,10 @@ The record is the folder `docs/areas`, or the folder named by `areas:` in `.aria
 
 ```
 request → Prior work → conflict? stop and wait
-                     → Mode: quick | full → Brief: stop and wait
-quick: locate, failing test, make it pass, checks, record, commit, report
-full:  clarify or grill → change note → check → approval → waves (execute, verify) → record → final review
+                     → Mode: light | quick | full
+light: edit, test the touched files, keep matched entries true, commit, one line
+quick: brief (wait), failing test, make it pass, checks, record, commit, report
+full:  brief (wait), clarify or grill → change note → check → approval → waves (execute, verify) → record → final review
 ```
 
 ## Prior work
@@ -60,15 +61,23 @@ When nobody will answer, build nothing that conflicts. The conflict message is t
 
 ## Mode
 
-Read as much code as the choice needs and change nothing. The choice is the brief's `Mode:` line, which names the files you expect to edit and their areas so the user can check the size: `Mode: quick (<files>; area <area>)` or `Mode: full (<files or their count>; areas <areas>; <why>)`. Open the run (Progress, below) before you send the brief.
+Read as much code as the choice needs and change nothing. Choose before the first edit. When the user says "light", "quick" or "full", that is the mode.
+
+Light when all of these hold: at most two source files and about 20 changed lines, not counting tests; no public interface, schema, storage format, config or dependency change; and nothing in the request reverses or replaces a recorded entry. Light has no brief: see Light mode, below.
+
+Otherwise the choice is the brief's `Mode:` line, which names the files you expect to edit and their areas so the user can check the size: `Mode: quick (<files>; area <area>)` or `Mode: full (<files or their count>; areas <areas>; <why>)`. Open the run (Progress, below) before you send the brief.
 
 Quick when all of these hold: about three source files or fewer, plus tests; one area; no storage format or public interface beyond what the request spells out; no parts worth building in parallel. Otherwise full.
 
 Size alone decides. An agreed override does not make a change full. When unsure, start quick. The moment the change outgrows the test, or the answer to the brief makes it outgrow it, print `Mode: full (outgrew quick: <why>)`, run `watch start` again with `--mode full`, and continue in full mode with what you have.
 
+## Light mode
+
+Read `references/light.md` when you choose light. Ariadne steps aside except for the record: no brief, run folder, ledger, progress page, change note or agents. You make the change and its tests, run the tests that cover the touched files, keep any matched entry true in the same commit, commit, and reply in one line ending `updated <id> in <area file>` or `no decision affected`. A reversal is a conflict. Past the limits, stop and step up to quick with what you have.
+
 ## Progress
 
-Once the mode is chosen, pick a short slug for the change and open the run:
+Light mode opens no run. Once quick or full is chosen, pick a short slug for the change and open the run:
 
     python3 SKILL/scripts/watch start <slug> --mode <quick|full> --request "<the request, under 80 characters>"
 
@@ -81,7 +90,7 @@ A hook logs each dispatch and reply for the page; you log nothing extra. It also
 
 ## Brief
 
-Before the first edit, in both modes, send one message and end your turn. It is the user's chance to correct the approach before any code exists:
+Before the first edit, in quick and full modes, send one message and end your turn. It is the user's chance to correct the approach before any code exists:
 
     Prior work: read INDEX.md, api.md
     - api-4 (in force): limits are per account, not per key; the fix keeps it
@@ -150,6 +159,7 @@ When both checks find nothing, say which entries you checked: `Record: nothing t
 
 - **Full mode:** the entries approved with the note are written without asking again. Anything the two checks add is proposed as above. Then append `## Outcome` to the committed note (`references/note.md`) and commit it with the entries. After the final review, add its result as the Outcome's last line.
 - **Quick mode:** an agreed override is written as its option described. Everything else is proposed as above.
+- **Light mode:** an entry the change only makes untrue is updated in the same commit and named in the one line (Light mode, step 4). Anything new is proposed as above.
 - **On "yes":** write the entries, run the linter, and commit them as their own commit following the project's conventions.
 - **Nobody answering:** write nothing new into the record. The proposal stays in the final report.
 
@@ -198,7 +208,7 @@ At the end of every run append one line to `.ariadne/runs.jsonl`:
 
     {"date":"2026-11-28","mode":"full","tasks":5,"waves":2,"dispatches":{"executor":6,"checker":1,"verifier":2,"reviewer":1},"fix_rounds":1,"findings":{"blocker":0,"warning":2,"info":3},"minutes":41,"slug":"rate-limit","skill":"1.3.0"}
 
-`slug` is the run's slug. Quick mode writes `"mode":"quick"` with zero tasks, waves and dispatches.
+`slug` is the run's slug. Quick mode writes `"mode":"quick"` with zero tasks, waves and dispatches. Light mode writes `"mode":"light"` the same way, with the slug of a run it never opened: a short name for the change.
 
 ## Catching someone up
 
@@ -223,10 +233,13 @@ Stop and correct course if you notice any of these:
 - a conflict built over in the same turn that reports it
 - an override taken from "yes to all" or from an approved note
 - an override built with the old entry left untouched
-- no brief, or a brief with no Mode line
+- no brief in quick or full mode, or a brief with no Mode line
 - quick mode continuing after the change outgrew it
+- light mode past two source files or about 20 changed lines, or touching a public interface, schema, config or dependency
+- a light edit that reverses, replaces or repeats a recorded entry without the conflict message
+- a light reply without `updated <id>` or `no decision affected`
 - a grilling that asks two questions in one message, or a question without a recommendation
-- an entry written that the user never saw
+- an entry written that the user never saw (a light edit's update counts as seen once its one line names it)
 - work declared finished before Record
 - a committed note from an earlier change edited, or the changes folder read without a `Source:` link to follow
 - `Record: nothing to change` without naming the entries checked
