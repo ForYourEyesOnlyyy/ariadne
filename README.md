@@ -235,7 +235,7 @@ The brief tells you which mode the agent picked and why, what it is about to bui
 **Full mode** is for anything bigger:
 
 1. **Questions.** Numbered, each with a suggested answer. A new feature is grilled instead: one question at a time down the design tree, each with a recommendation and the other ways weighed, until no choice is left open. Say "grill me" to get this for any change, quick mode included.
-2. **Plan.** A change note with the decisions, the tasks, and how you'll know it works.
+2. **Plan.** A change note with the decisions, the tasks, and how you'll know it works. It's committed to `docs/changes/` once you approve it, so the reasoning stays in the repository after the branch is gone. Set `notes: off` in `.ariadne/config.yaml` to keep it out of git.
 3. **Check.** A separate agent reads the plan cold and looks for holes. Then you approve the plan once.
 4. **Build.** Builder agents work on tasks in parallel, each in its own git worktree, one batch ("wave") at a time.
 5. **Verify.** After each wave a verifier checks the work against the plan, and reviewers look at risky changes. A fixer gets up to two rounds.

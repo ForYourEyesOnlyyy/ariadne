@@ -13,6 +13,11 @@ timestamped `step:` line to that ledger. The page reads the ledger, the change n
 the dispatch log written by `progress-hook`, and `.ariadne/runs.jsonl`. It binds to
 127.0.0.1 only, and exits by itself once no run has been active for --linger minutes.
 `watch: off` in `.ariadne/config.yaml` keeps the ledger and starts no page.
+
+In full mode `start` also names the change note, as a `note:` line in the ledger and on
+its output: `docs/changes/<date>-<slug>.md` (or the folder named by `changes:` in the
+config), where the note is committed with the code, or `.ariadne/work/<slug>/note.md`
+with `notes: off`.
 Python 3 standard library only.
 """
 
@@ -45,7 +50,7 @@ RAILS = {
 }
 
 STEP = re.compile(r"^step:\s*(\S+)(?:\s*\((\S+)\))?\s*$")
-HEADER = re.compile(r"^(mode|request|branch|started|base):\s*(.*)$")
+HEADER = re.compile(r"^(mode|request|branch|started|base|note):\s*(.*)$")
 WAVE_BASE = re.compile(r"^wave\s+(\d+)\s+base:")
 TASK = re.compile(r"^### (T\d+):\s*(.*)$")
 TAG = re.compile(r"\s+(?:wave|risk|covers):.*$")
@@ -216,11 +221,26 @@ def wave_state(n, tasks, agents, based, design, moved_on=False):
             "fix_rounds": len(fixes)}
 
 
+def note_path(root, folder, ledger):
+    """The run's change note: the path its ledger names, else note.md in the run folder."""
+    named = ledger.get("note")
+    return os.path.join(root, named) if named else os.path.join(folder, "note.md")
+
+
+def new_note_path(root, slug):
+    """Where a full run's note goes: committed under docs/changes unless notes are off."""
+    if (config(root, "notes") or "").lower() in ("off", "false", "no"):
+        return os.path.join(".ariadne", "work", slug, "note.md")
+    changes = (config(root, "changes") or "docs/changes").strip("/")
+    return "{}/{}-{}.md".format(changes, time.strftime("%Y-%m-%d"), slug)
+
+
 def run_state(root, slug, runs_log):
     folder = os.path.join(root, ".ariadne", "work", slug)
     ledger_path = os.path.join(folder, "ledger.md")
     ledger = parse_ledger(read_lines(ledger_path))
-    tasks, design = parse_note(read_lines(os.path.join(folder, "note.md")))
+    note = note_path(root, folder, ledger)
+    tasks, design = parse_note(read_lines(note))
     agents = parse_events(read_lines(os.path.join(folder, "events.jsonl")))
     mode = ledger.get("mode") or ("full" if tasks or agents else "quick")
     mode = mode if mode in RAILS else "full"
@@ -280,7 +300,7 @@ def run_state(root, slug, runs_log):
         for k in findings:
             findings[k] += a.get(k) or 0
 
-    times = [os.path.getmtime(p) for p in (ledger_path, os.path.join(folder, "note.md"),
+    times = [os.path.getmtime(p) for p in (ledger_path, note,
                                            os.path.join(folder, "events.jsonl")) if os.path.exists(p)]
     last_activity = max(times) if times else 0
     starts = [parse_time(s["t"]) for s in steps if s.get("t")] + [parse_time(ledger.get("started"))]
@@ -343,8 +363,10 @@ def fingerprint(root):
     paths = [os.path.join(root, ".ariadne", "runs.jsonl")]
     try:
         for name in os.listdir(base):
+            folder = os.path.join(base, name)
             for f in ("ledger.md", "note.md", "events.jsonl"):
-                paths.append(os.path.join(base, name, f))
+                paths.append(os.path.join(folder, f))
+            paths.append(note_path(root, folder, parse_ledger(read_lines(os.path.join(folder, "ledger.md")))))
     except OSError:
         pass
     for p in sorted(paths):
@@ -520,6 +542,12 @@ def cmd_start(root, args):
         request = " ".join((args.request or "").split())
         append(ledger, "mode: {}\nrequest: {}\nbranch: {}\nstarted: {}\n".format(
             args.mode, request, branch, utc()))
+    if args.mode == "full":
+        note = parse_ledger(read_lines(ledger)).get("note")
+        if not note:
+            note = new_note_path(root, args.slug)
+            append(ledger, "note: {}".format(note))
+        print("Note: {}".format(os.path.join(root, note)))
     if (config(root, "watch") or "").lower() in ("off", "false", "no"):
         print("Run folder: {} (progress page is off)".format(folder))
         return

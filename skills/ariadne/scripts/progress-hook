@@ -14,7 +14,8 @@ its report back with SubagentHandback (auto mode) has its status read from that 
 Registered on PostToolUse for edits too, so the page follows a run that dispatches no
 agents. The first edit after the brief moves the run on: in quick mode to `test` when the
 file looks like a test and to `build` otherwise, and from `test` to `build` on the first
-edit outside the tests; in full mode an edit to the run's `note.md` moves it to `note`. The
+edit outside the tests; in full mode an edit to the run's change note (the ledger's `note:`
+path, else `note.md` in the run folder) moves it to `note`. The
 first executor dispatched after the note moves a full run to `execute`. These lines go to
 the ledger the way `watch step` writes them, and never move a run backward.
 
@@ -38,6 +39,7 @@ COUNTS = re.compile(r"BLOCKER\s+(\d+),\s*WARNING\s+(\d+),\s*INFO\s+(\d+)")
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 STEP = re.compile(r"^step:\s*(\S+)")
 MODE = re.compile(r"^mode:\s*(\S+)")
+NOTE = re.compile(r"^note:\s*(\S+)")
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*$|[._-](test|spec)s?\.[^/]+$")
 STALE_SECONDS = 2 * 3600
 # Steps the hook may move a run to, after the steps a run may be at for that move.
@@ -163,6 +165,19 @@ def ledger_state(folder):
     return mode, steps
 
 
+def note_of(root, folder):
+    """The run's change note: the first `note:` line of its ledger, else note.md in the run folder."""
+    try:
+        with open(os.path.join(folder, "ledger.md")) as f:
+            for line in f:
+                m = NOTE.match(line.strip())
+                if m:
+                    return os.path.realpath(os.path.join(root, m.group(1)))
+    except OSError:
+        pass
+    return os.path.realpath(os.path.join(folder, "note.md"))
+
+
 def active_run(root):
     """The run whose ledger changed last, when it is unfinished and not stale."""
     folder = work_dir(root, {})
@@ -204,11 +219,10 @@ def edited(event, root):
     rel = os.path.relpath(path, os.path.realpath(root)).replace(os.sep, "/")
     if rel.startswith("../"):
         return
-    if rel.startswith(".ariadne/"):
-        if mode == "full" and path == os.path.realpath(os.path.join(folder, "note.md")):
-            move_to(folder, "note", FULL_ORDER, (None, "brief", "grill", "clarify"))
+    if mode == "full" and path == note_of(root, folder):
+        move_to(folder, "note", FULL_ORDER, (None, "brief", "grill", "clarify"))
         return
-    if mode != "quick":
+    if rel.startswith(".ariadne/") or mode != "quick":
         return
     if TEST_PATH.search(rel):
         move_to(folder, "test", QUICK_ORDER, (None, "locate", "brief", "grill"))

@@ -1,6 +1,6 @@
 # The change note
 
-One file, `.ariadne/work/<slug>/note.md`, replaces spec and plan. You write it.
+One file replaces spec and plan. You write it at the path `watch start` printed as `Note:`, which is `docs/changes/<date>-<slug>.md` unless the project set `notes: off`. It is committed once approved, and it stays in the repository as the reason this change was built the way it was.
 
 If the change spans code you do not know, dispatch one scout first (`prompts/scout.md`) with the question and the paths, and write the note from its map.
 
@@ -21,7 +21,7 @@ If the change spans code you do not know, dispatch one scout first (`prompts/sco
     What: …
     Why: …
     Rejected: …
-    Source: <this change's branch or PR>
+    Source: [<date>-<slug>](<link to this note, relative to the area file>)
 
     ## Discretion
     <what the builder may settle>
@@ -45,6 +45,12 @@ If the change spans code you do not know, dispatch one scout first (`prompts/sco
     Check: <a command, and the output that means it passed>
     Done: <condition>
 
+    ## Outcome
+    Built: <what was built, and where it went against the plan, by task id>
+    Rulings: <the `Ruling:` lines from the ledger, or none>
+    Verified: <per wave: passed, fix rounds, findings left as INFO>
+    Final review: <its result, or skipped (one wave)>
+
 ## Rules
 
 - **No code.** No fenced code inside a task. Signatures go inline in backticks; behaviour is prose. The executor writes the code once.
@@ -58,6 +64,9 @@ If the change spans code you do not know, dispatch one scout first (`prompts/sco
 - **`risk: risky`** when a task changes an interface used outside the task, a persistence schema, security-relevant code or concurrency. Otherwise `normal`.
 - **`design-review: yes`** on a wave in which a task changes a public interface.
 - Tags may be raised during execution, never lowered.
+- **Outcome** is written at Record, not before; leave the section out until then. It says what happened, not what was planned: a task built differently from its Do line names how and why. Keep it under fifteen lines.
+- **Proposed entries** link `Source:` to this note when it is committed. With `notes: off`, link the branch or PR.
+- **Once merged, the note is history.** Never edit it from a later change.
 
 ## Lint
 

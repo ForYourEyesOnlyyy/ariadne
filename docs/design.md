@@ -301,7 +301,8 @@ Contracts:
 
 ### Working paper and logs
 
-- `.ariadne/work/<slug>/`: note, ledger, reports, review packages. Untracked, deletable when the branch is finished.
+- `.ariadne/work/<slug>/`: ledger, reports, review packages. Untracked, deletable when the branch is finished.
+- `docs/changes/<date>-<slug>.md`: the change note of a full run, committed once approved and closed with an Outcome section at Record. Two days of use showed what an untracked note cost: the reasoning behind a merged change vanished with its branch, and entries cited a branch that no longer existed. Notes describe what was built then, not what holds now, so agents reach one only through an entry's `Source:` link, one hop, and a later change never edits it. `notes: off` keeps the old untracked note.
 - Ledger: appended as things happen, including `Ruling:` lines for decisions made mid-flight. After a context compaction the agent trusts the ledger and `git log` over recollection; dispatching finished work twice is the most expensive mistake.
 - Run log `.ariadne/runs.jsonl`, untracked: one JSON line per run with mode, tasks, waves, dispatches by role, fix rounds, findings by severity, wall time, skill version. This is the measure on real work, as opposed to the benchmark.
 

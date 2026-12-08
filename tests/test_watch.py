@@ -60,10 +60,11 @@ class RunCase(unittest.TestCase):
         return subprocess.run([sys.executable, WATCH, "--repo", self.root] + list(args),
                               capture_output=True, text=True)
 
-    def open_run(self, slug="rate", mode="full"):
+    def open_run(self, slug="rate", mode="full", notes="off"):
+        """A run; its note stays in the run folder unless `notes` is None (the default, committed)."""
         os.makedirs(self.path(".ariadne"), exist_ok=True)
         with open(self.path(".ariadne", "config.yaml"), "w") as f:
-            f.write("watch: off\n")
+            f.write("watch: off\n" + ("notes: {}\n".format(notes) if notes else ""))
         p = self.cli("start", slug, "--mode", mode, "--request", "Add rate limiting")
         self.assertEqual(p.returncode, 0, p.stderr)
         return self.path(".ariadne", "work", slug)
@@ -243,6 +244,31 @@ class CommandTest(RunCase):
         last = watch.read_lines(os.path.join(folder, "ledger.md"))[-1]
         self.assertRegex(last, r"^step: clarify \(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)$")
 
+    def test_a_full_run_names_its_note_under_docs_changes(self):
+        self.open_run("rate", "full", notes=None)
+        led = watch.parse_ledger(watch.read_lines(self.path(".ariadne", "work", "rate", "ledger.md")))
+        self.assertRegex(led["note"], r"^docs/changes/\d{4}-\d\d-\d\d-rate\.md$")
+        p = self.cli("start", "rate", "--mode", "full")
+        self.assertIn("Note: " + self.path(led["note"]), p.stdout)
+        lines = watch.read_lines(self.path(".ariadne", "work", "rate", "ledger.md"))
+        self.assertEqual(sum(l.startswith("note:") for l in lines), 1)
+
+    def test_notes_off_and_a_changes_folder_set_where_the_note_goes(self):
+        self.open_run("rate", "full", notes="off")
+        led = watch.parse_ledger(watch.read_lines(self.path(".ariadne", "work", "rate", "ledger.md")))
+        self.assertEqual(led["note"], os.path.join(".ariadne", "work", "rate", "note.md"))
+        self.open_run("other", "full", notes=None)
+        with open(self.path(".ariadne", "config.yaml"), "a") as f:
+            f.write("changes: design/changes\n")
+        self.cli("start", "third", "--mode", "full")
+        led = watch.parse_ledger(watch.read_lines(self.path(".ariadne", "work", "third", "ledger.md")))
+        self.assertTrue(led["note"].startswith("design/changes/"))
+
+    def test_a_quick_run_names_no_note_until_it_turns_full(self):
+        self.open_run("grow", "quick", notes=None)
+        self.assertNotIn("note", watch.parse_ledger(watch.read_lines(self.path(".ariadne", "work", "grow", "ledger.md"))))
+        self.assertIn("Note: ", self.cli("start", "grow", "--mode", "full").stdout)
+
     def test_step_on_an_unknown_run_and_a_bad_slug_fail(self):
         self.assertNotEqual(self.cli("step", "nope", "clarify").returncode, 0)
         self.assertNotEqual(self.cli("start", "../escape", "--mode", "quick").returncode, 0)
@@ -372,6 +398,18 @@ class StateTest(RunCase):
         self.edit(".ariadne", "work", "f", "note.md")
         run = self.run_state("f")
         self.assertEqual((run["status"], run["current"]), ("running", "note"))
+
+    def test_the_page_reads_a_committed_note_and_the_hook_follows_its_edits(self):
+        self.open_run("rate", "full", notes=None)
+        note = watch.parse_ledger(watch.read_lines(self.path(".ariadne", "work", "rate", "ledger.md")))["note"]
+        self.cli("step", "rate", "brief")
+        os.makedirs(os.path.dirname(self.path(note)), exist_ok=True)
+        with open(self.path(note), "w") as f:
+            f.write(NOTE)
+        self.edit(note)
+        run = self.run_state("rate")
+        self.assertEqual(run["current"], "note")
+        self.assertEqual([t["id"] for w in run["waves"] for t in w["tasks"]], ["T1", "T2", "T3"])
 
     def test_an_edit_after_a_quick_grilling_moves_the_page_on(self):
         self.open_run("q", "quick")
