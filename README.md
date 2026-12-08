@@ -11,7 +11,7 @@
 A plugin for Claude Code, OpenCode, GigaCode and Codex.</p>
 
 <p align="center">
-  <a href="https://github.com/ForYourEyesOnlyyy/ariadne/releases/latest"><img src="https://img.shields.io/badge/release-v1.2.1-2f6feb" alt="Release v1.2.1"></a>
+  <a href="https://github.com/ForYourEyesOnlyyy/ariadne/releases/latest"><img src="https://img.shields.io/badge/release-v1.3.0-2f6feb" alt="Release v1.3.0"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-read-6e7781" alt="Changelog"></a>
   <a href="#claude-code"><img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"></a>
   <a href="#opencode"><img src="https://img.shields.io/badge/OpenCode-1.18.29%2B%20%7C%202-1f2328" alt="OpenCode 1.18.29+ and 2"></a>

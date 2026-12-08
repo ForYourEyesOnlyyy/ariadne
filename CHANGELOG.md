@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-08)
 
 Committed change notes
 - A full run's note is now written to `docs/changes/<date>-<slug>.md` and committed on its own once approved, so the plan sits in the PR from the first commit and the reasoning behind a change outlives its branch. `watch start --mode full` names the path as a `note:` line in the ledger and prints it. `changes:` in `.ariadne/config.yaml` picks another folder; `notes: off` keeps the note untracked in the run folder, as before.
