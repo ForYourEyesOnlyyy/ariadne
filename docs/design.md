@@ -4,7 +4,7 @@ Ariadne is a development pipeline skill. It drives a coding agent from a request
 
 This version replaces the first handoff, which remains in the git history of this repository. The pipeline is still the centre. What changes is its foundation and the order of building: the record gets a mechanical delivery path, a repository starts by onboarding its existing specs and plans, and onboarding is built first with the pipeline right after it.
 
-Status: design under review. Nothing is built.
+Status: built, and released since 1.0.0 (2026-11-30). `CHANGELOG.md` says what each release added. Section 10 lists what is still open.
 
 ## 1. The problem
 
