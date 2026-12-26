@@ -91,7 +91,8 @@ function findUp(directory, rel) {
 /** Which area-hook guards edits in `directory`, or null when this copy stands aside. */
 function areaHook(directory) {
   if (CHECKOUT) {
-    if (findUp(directory, join(".opencode", "plugins", VENDORED_NAME))) return null
+    const copy = findUp(directory, join(".opencode", "plugins", VENDORED_NAME))
+    if (copy && findUp(directory, join(".ariadne", "bin", "area-hook"))) return null
     return join(CHECKOUT, "memory", "area-hook")
   }
   return findUp(directory, join(".ariadne", "bin", "area-hook"))

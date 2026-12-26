@@ -10,8 +10,11 @@ Registered for three events (see templates/claude-settings.json):
   SessionStart after compaction  forget what was seen, so entries are shown again
 Any failure lets the edit through: a broken record must never block work.
 
+Each file is checked against the record of the checkout it is in, wherever the session
+started. In a linked worktree that has no record, that is the main checkout's.
+
 With --plugin (the copy registered by the Ariadne plugin itself) it stands aside when the
-repository has its own copy registered, so the entries are never shown twice.
+repository's own copy guards the session, so the entries are never shown twice.
 """
 
 # Vendored into repositories by Ariadne. It is not the host project's code, so it is
@@ -47,7 +50,10 @@ STALE_DAYS = 14
 
 
 def state_file(root, event):
-    """Which area files this session (or subagent) has seen, kept in .ariadne/state/seen."""
+    """Which area files this session (or subagent) has seen, kept in .ariadne/state/seen.
+    All worktrees of a repository share the file in its main checkout, so that a compaction
+    clears what was seen in any of them."""
+    root = areas.main_checkout(root) or root
     folder = os.environ.get("ARIADNE_STATE_DIR") or os.path.join(root, ".ariadne", "state", "seen")
     who = "{}|{}|{}".format(root, event.get("session_id", ""), event.get("agent_id", ""))
     return os.path.join(folder, hashlib.sha1(who.encode()).hexdigest()[:16])
@@ -84,12 +90,15 @@ def prepare(folder):
             os.remove(old)
 
 
-def registered_in_repo(root):
+def registered_in_repo(project):
+    """Whether the repository's own copy guards this session. Claude Code reads the settings of
+    the folder it started in and no other, and the copy has to be there to run."""
     try:
-        with open(os.path.join(root, ".claude", "settings.json")) as f:
-            return "area-hook" in f.read()
+        with open(os.path.join(project, ".claude", "settings.json")) as f:
+            registered = "area-hook" in f.read()
     except OSError:
         return False
+    return registered and os.path.exists(os.path.join(project, ".ariadne", "bin", "area-hook"))
 
 
 # Shell commands that write files are guarded like the edit tools, because an agent that
@@ -237,18 +246,16 @@ def shell_writes(command, cwd):
 
 def main():
     event = json.load(sys.stdin)
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or areas.repo_root(event.get("cwd") or os.getcwd())
-    root = os.path.realpath(root)
-    folder = areas.areas_dir(root)
-    index = os.path.join(root, folder, "INDEX.md")
-    if not os.path.exists(index):
+    cwd = event.get("cwd") or os.getcwd()
+    project = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or cwd)
+    if "--plugin" in sys.argv and registered_in_repo(project):
         return 0
-    if "--plugin" in sys.argv and registered_in_repo(root):
-        return 0
-    state = state_file(root, event)
+    # The project is the folder the session started in, which may be below the repository's root.
+    root = project if areas.index_of(project) else areas.checkout_of(project) or project
     kind = event.get("hook_event_name")
 
     if kind == "SessionStart":
+        state = state_file(root, event)
         if event.get("source") == "compact" and os.path.exists(state):
             os.remove(state)
         return 0
@@ -257,51 +264,26 @@ def main():
     if event.get("tool_name") == "Bash":
         if kind != "PreToolUse":
             return 0
-        targets = shell_writes(str(tool_input.get("command") or ""), event.get("cwd") or root)
+        targets = shell_writes(str(tool_input.get("command") or ""), cwd)
     else:
         targets = [tool_input.get("file_path") or tool_input.get("notebook_path")]
-    paths = []
+    found = {}  # each record's root, with the paths it covers
     for target in filter(None, targets):
-        path = os.path.relpath(os.path.realpath(os.path.join(root, target)), root)
-        if not path.startswith(".."):
-            paths.append(path)
-    if not paths:
-        return 0
+        record = areas.record_for(os.path.realpath(os.path.join(cwd, target)), root)
+        if record:
+            found.setdefault(record[0], []).append(record[1])
 
     if kind == "PostToolUse":
-        path = paths[0]
-        if not path.startswith(folder + "/"):
-            return 0
-        save(state, load(state) | {os.path.basename(path)})
-        if event.get("tool_name") == "Read":
-            return 0
-        lint = os.path.join(os.path.dirname(os.path.realpath(__file__)), "area-lint")
-        checked = subprocess.run([sys.executable, lint, "--root", root], capture_output=True, text=True)
-        if checked.returncode != 1:
-            return 0
-        sys.stderr.write("Ariadne: the record does not pass its checks yet.\n" + checked.stdout)
-        return 2
+        for root, paths in found.items():
+            return after(event, root, paths[0])
+        return 0
     if kind != "PreToolUse":
         return 0
-    paths = [p for p in paths if not p.startswith(folder + "/")]
-
-    seen = load(state)
-    rows = areas.parse_index(index)
-    unseen, held = [], []
-    for path in paths:
-        files = [r.file for r in rows if r.matches(path) and r.file not in seen and r.file not in unseen]
-        if files:
-            unseen += files
-            held.append(path)
-    if not unseen:
-        return 0
-    shown = []
-    for file in unseen:
-        area = areas.parse_area(os.path.join(root, folder, file))
-        if area.entries:
-            shown.append("From {}/{}:\n\n{}".format(
-                folder, file, areas.render_entries(os.path.join(root, folder, file))))
-    save(state, seen | set(unseen))
+    held, shown = [], []
+    for root, paths in found.items():
+        more_held, more_shown = unread(event, root, paths)
+        held += more_held
+        shown += more_shown
     if not shown:
         return 0
     sys.stderr.write(
@@ -311,6 +293,50 @@ def main():
             "command" if event.get("tool_name") == "Bash" else "edit",
             "\n\n".join(shown), RULE))
     return 2
+
+
+def after(event, root, path):
+    """After a read or an edit of `path`: note an area file as seen, and lint an edited one."""
+    folder = areas.areas_dir(root)
+    if not path.startswith(folder + "/"):
+        return 0
+    state = state_file(root, event)
+    save(state, load(state) | {os.path.join(root, path)})
+    if event.get("tool_name") == "Read":
+        return 0
+    lint = os.path.join(os.path.dirname(os.path.realpath(__file__)), "area-lint")
+    checked = subprocess.run([sys.executable, lint, "--root", root], capture_output=True, text=True)
+    if checked.returncode != 1:
+        return 0
+    sys.stderr.write("Ariadne: the record does not pass its checks yet.\n" + checked.stdout)
+    return 2
+
+
+def unread(event, root, paths):
+    """(paths to hold, entries to show) for the areas of `paths` this session has not read.
+    Marks those areas as seen."""
+    folder = areas.areas_dir(root)
+    state = state_file(root, event)
+    seen = load(state)
+    rows = areas.parse_index(areas.index_of(root))
+    unseen, held = [], []
+    for path in paths:
+        if path.startswith(folder + "/"):
+            continue
+        files = [os.path.join(folder, r.file) for r in rows if r.matches(path)]
+        files = [f for f in files if os.path.join(root, f) not in seen and f not in unseen]
+        if files:
+            unseen += files
+            held.append(path)
+    if not unseen:
+        return [], []
+    shown = []
+    for file in unseen:
+        full = os.path.join(root, file)
+        if areas.parse_area(full).entries:
+            shown.append("From {}:\n\n{}".format(file, areas.render_entries(full)))
+    save(state, seen | {os.path.join(root, f) for f in unseen})
+    return (held, shown) if shown else ([], [])
 
 
 if __name__ == "__main__":

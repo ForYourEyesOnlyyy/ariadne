@@ -50,7 +50,7 @@ def script(kind, root):
         return os.path.join(CHECKOUT, "skills", "ariadne", "scripts", "progress-hook")
     try:
         with open(os.path.join(root, ".gigacode", "settings.json")) as f:
-            if VENDORED in f.read():
+            if VENDORED in f.read() and os.path.exists(os.path.join(root, VENDORED)):
                 return None
     except OSError:
         pass
