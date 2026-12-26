@@ -316,3 +316,7 @@ python3 -m unittest discover -s tests
 ```
 
 The OpenCode tests also need Node.js; without it, they skip.
+
+## License
+
+[MIT](LICENSE)
