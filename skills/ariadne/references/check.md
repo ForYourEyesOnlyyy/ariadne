@@ -24,4 +24,6 @@ Show the user:
 
 Ask for one approval. It covers the plan and the proposed entries. Changes the user asks for go into the note, through `note-lint`, and are shown again.
 
+Once approved, commit the note on a branch (Full mode, in `SKILL.md`).
+
 When nobody will answer, the note is approved when the checker reports no BLOCKER and no WARNING. Proposed entries stay proposals.

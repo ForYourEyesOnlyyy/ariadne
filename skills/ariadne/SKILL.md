@@ -109,12 +109,12 @@ You build it yourself. No note, no agents; the run folder holds only the ledger.
 2. Write a failing test for the bug or the new behaviour, then make it pass with the smallest change. If the project has no tests for this code, say so and verify by running it.
 3. Run the project's checks: tests, lint, types, whatever it uses.
 4. Record (below).
-5. Commit the code and any record change together, following the project's branch conventions. Do not push or merge unless asked.
+5. Commit the code and any record change together, on a branch. On the project's main branch, create `<slug>` from it before the first commit, or the name the project's conventions give; stay on main only when the project's instructions say, or its recent commits show, that work goes straight there. Do not push or merge unless asked.
 6. Append the run log line (below) and report: what changed, which checks ran with their results, and the record proposal.
 
 ## Full mode
 
-Working paper goes in the run folder `.ariadne/work/<slug>/`, which is untracked: `ledger.md`, reports and review packages. The change note goes where `watch start` prints it (`Note:`): `docs/changes/<date>-<slug>.md`, or the folder named by `changes:` in `.ariadne/config.yaml`, so the reasoning behind the change is committed with it. With `notes: off` it stays in the run folder as `note.md`. Commit the note on its own once it is approved, so the branch shows the plan before any code. A note from an earlier change is never edited: a later change writes its own.
+Working paper goes in the run folder `.ariadne/work/<slug>/`, which is untracked: `ledger.md`, reports and review packages. The change note goes where `watch start` prints it (`Note:`): `docs/changes/<date>-<slug>.md`, or the folder named by `changes:` in `.ariadne/config.yaml`, so the reasoning behind the change is committed with it. With `notes: off` it stays in the run folder as `note.md`. Once the note is approved, get on a branch by the rule in Quick mode's step 5 and commit the note there on its own, so the branch shows the plan before any code and main has neither. A note from an earlier change is never edited: a later change writes its own.
 
 | Step | Read first | What happens |
 |---|---|---|
