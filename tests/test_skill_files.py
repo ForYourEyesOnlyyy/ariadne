@@ -42,6 +42,25 @@ class SkillFilesCase(unittest.TestCase):
             agent = lines(os.path.join(ROOT, "agents", "ariadne-{}.md".format(role)))
             self.assertIn("model: " + model, agent, role)
 
+    def test_frontmatter_is_plain_yaml(self):
+        """One `key: value` per line, with no value a YAML parser would refuse or cut short.
+        The installers copy these values unquoted, so quoting one is no way out."""
+        files = glob.glob(os.path.join(ROOT, "agents", "*.md")) + glob.glob(os.path.join(ROOT, "skills", "*", "SKILL.md"))
+        self.assertEqual(len(files), 7)
+        for path in files:
+            text = lines(path)
+            self.assertEqual(text[0], "---", path)
+            fields = {}
+            for line in text[1:text.index("---", 1)]:
+                m = re.match(r"([a-z][\w-]*): (\S.*)$", line)
+                self.assertTrue(m, "{}: {}".format(path, line))
+                key, value = m.groups()
+                self.assertNotIn(key, fields, path)
+                fields[key] = value
+                self.assertNotRegex(value, r":\s|:$|\s#", "{}: reword {}".format(path, key))
+                self.assertNotRegex(value, r"^[\[\]{}&*!|>'\"%@`,#]|^[-?:]\s", "{}: reword {}".format(path, key))
+            self.assertTrue(fields.get("name") and fields.get("description"), path)
+
     def test_no_fenced_code_in_the_note_template(self):
         note = lines(os.path.join(SKILL, "references", "note.md"))
         self.assertFalse([l for l in note if l.strip().startswith("```")])
