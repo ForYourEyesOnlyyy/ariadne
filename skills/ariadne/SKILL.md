@@ -63,7 +63,7 @@ When nobody will answer, build nothing that conflicts. The conflict message is t
 
 Read as much code as the choice needs and change nothing. Choose before the first edit. When the user says "light", "quick" or "full", that is the mode.
 
-Light when all of these hold: at most two source files and about 20 changed lines, not counting tests; no public interface, schema, storage format, config or dependency change; and nothing in the request reverses or replaces a recorded entry. Light has no brief: see Light mode, below.
+Light when all of these hold: at most two source files and about 20 changed lines, not counting tests; no public interface, schema, storage format, config or dependency change; nothing that touches security-relevant code, concurrency or stored data; and nothing in the request reverses or replaces a recorded entry. Light has no brief: see Light mode, below.
 
 Otherwise the choice is the brief's `Mode:` line, which names the files you expect to edit and their areas so the user can check the size: `Mode: quick (<files>; area <area>)` or `Mode: full (<files or their count>; areas <areas>; <why>)`. Open the run (Progress, below) before you send the brief.
 
@@ -228,14 +228,14 @@ A branch made before the record existed gets a sync when it merges the shared br
 
 Stop and correct course if you notice any of these:
 
-- a file changed before the brief was answered
+- in quick or full mode, a file changed before the brief was answered
 - a brief without an Instead of line
 - a conflict built over in the same turn that reports it
 - an override taken from "yes to all" or from an approved note
 - an override built with the old entry left untouched
 - no brief in quick or full mode, or a brief with no Mode line
 - quick mode continuing after the change outgrew it
-- light mode past two source files or about 20 changed lines, or touching a public interface, schema, config or dependency
+- light mode past two source files or about 20 changed lines, or touching a public interface, schema, config, dependency, security-relevant code, concurrency or stored data
 - a light edit that reverses, replaces or repeats a recorded entry without the conflict message
 - a light reply without `updated <id>` or `no decision affected`
 - a grilling that asks two questions in one message, or a question without a recommendation

@@ -24,6 +24,8 @@ class SkillFilesCase(unittest.TestCase):
         self.assertIn("Mode: light | quick | full", skill)
         self.assertIn("at most two source files and about 20 changed lines, not counting tests", skill)
         self.assertIn("past two source files or about 20 lines", light)
+        for text in (skill, light):
+            self.assertIn("security-relevant code, concurrency or stored data", text)
         for ending in ("updated <id> in <area file>", "no decision affected"):
             self.assertIn(ending, skill)
             self.assertIn(ending, light)
