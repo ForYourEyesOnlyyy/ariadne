@@ -11,6 +11,13 @@ Keeping copied scripts current
 Upgrading
 - Scripts copied before this release have no version line, so `--check` reports them all as unstamped until the first `--upgrade`.
 
+Continuous integration
+- GitHub Actions runs the test suite on every pull request and push to `main`: Python 3.9 (what macOS ships as `python3`) on Ubuntu 24.04, and Python 3.14 on the latest Ubuntu and macOS, with Node.js for the OpenCode plugin tests.
+- The Codex role-file checks skip on Python before 3.11, which has no `tomllib`. The hooks themselves still run on 3.9.
+
+Fixed
+- The progress page could show a wave that hit its fix limit as passed instead of stopped, when a clean review from before the fixes was still the latest of its kind. Only reviews with findings decide now. This also made a progress-page test fail at random.
+
 Light mode
 - A third mode below quick, for a couple of lines in one or two source files plus tests: at most two source files and about 20 changed lines, tests not counted, with no public interface, schema, config or dependency change and nothing that touches security-relevant code, concurrency or stored data. Ariadne steps aside except for the record: no brief, run folder, ledger, progress page or change note (`references/light.md`).
 - The area hook stays on, so the decisions of any area the edit touches are still shown before it lands. An entry the change only makes untrue is updated in the same commit; a reversal is a conflict, and an agreed override continues in quick mode.
