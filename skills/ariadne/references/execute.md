@@ -4,7 +4,7 @@ One wave at a time. Read the ledger and `git log` before every dispatch.
 
 ## Before the first wave
 
-Work on a feature branch. If you are on the project's main branch, create `<slug>` from it. Record the branch and its starting commit in the ledger: `base: <sha>`.
+You are on the feature branch since the note was committed. With `notes: off` nothing is committed yet, so get on one now, by the rule in Quick mode's step 5 (`SKILL.md`). Record the branch and the commit it is on now in the ledger: `base: <sha>`.
 
 ## A wave
 

@@ -36,6 +36,13 @@ class SkillFilesCase(unittest.TestCase):
         for path in prompts:
             self.assertLessEqual(len(lines(path)), 80, path)
 
+    def test_the_branch_comes_before_the_first_commit(self):
+        skill = "\n".join(lines(os.path.join(SKILL, "SKILL.md")))
+        rule = skill[skill.index("5. Commit the code"):].split("\n")[0]
+        self.assertIn("before the first commit", rule)
+        note = next(l for l in skill.split("\n") if "Once the note is approved" in l)
+        self.assertLess(note.index("get on a branch by the rule in Quick mode's step 5"), note.index("commit the note"))
+
     def test_every_referenced_file_exists(self):
         for path in glob.glob(os.path.join(ROOT, "skills", "*", "*.md")) + glob.glob(os.path.join(SKILL, "references", "*.md")):
             for rel in re.findall(r"`(?:SKILL/)?((?:references|prompts|scripts)/[\w.-]+)`", "\n".join(lines(path))):
