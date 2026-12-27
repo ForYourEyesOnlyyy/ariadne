@@ -64,6 +64,69 @@ class InstallCase(InstallBase):
         self.assertEqual(self.read(".claude/settings.json"), before)
         self.assertIn("cli.md", self.read("docs/areas/INDEX.md"))
 
+    def test_a_second_run_adds_bash_to_an_older_matcher(self):
+        self.install()
+        settings = json.loads(self.read(".claude/settings.json"))
+        settings["hooks"]["PreToolUse"][0]["matcher"] = "Edit|Write|MultiEdit|NotebookEdit"
+        with open(self.path(".claude/settings.json"), "w") as f:
+            json.dump(settings, f)
+        self.install()
+        settings = json.loads(self.read(".claude/settings.json"))
+        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Edit|Write|MultiEdit|NotebookEdit|Bash")
+        self.assertEqual(len(self.hook_commands()), 3)
+
+    def run_command(self, command):
+        event = {"session_id": "s1", "cwd": self.root, "hook_event_name": "PreToolUse",
+                 "tool_name": "Edit", "tool_input": {"file_path": self.path("src/a.py")}}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root)
+        return subprocess.run(["sh", "-c", command], input=json.dumps(event), capture_output=True,
+                              text=True, cwd=self.root, env=env)
+
+    def commands(self, rel):
+        hooks = json.loads(self.read(rel))["hooks"]
+        return [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
+
+    def test_a_missing_script_lets_edits_through(self):
+        self.install("--gigacode", "--codex")
+        shutil.rmtree(self.path(".ariadne/bin"))
+        for rel in (".claude/settings.json", ".gigacode/settings.json", ".codex/hooks.json"):
+            commands = self.commands(rel)
+            self.assertEqual(len(commands), 3)
+            for command in commands:
+                p = self.run_command(command)
+                self.assertEqual((p.returncode, p.stderr), (0, ""), rel)
+
+    def test_the_plugin_commands_let_edits_through_without_their_scripts(self):
+        with open(os.path.join(ROOT, "hooks", "hooks.json")) as f:
+            hooks = json.load(f)["hooks"]
+        for command in [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]:
+            p = subprocess.run(["sh", "-c", command], input="{}", capture_output=True, text=True,
+                               env=dict(os.environ, CLAUDE_PLUGIN_ROOT=self.path("gone")))
+            self.assertEqual((p.returncode, p.stderr), (0, ""), command)
+
+    def test_a_second_run_guards_older_commands_and_keeps_edited_ones(self):
+        self.install("--gigacode", "--codex")
+        in_toplevel = 'python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/{}" area'
+        older = {".claude/settings.json": 'python3 "$CLAUDE_PROJECT_DIR/.ariadne/bin/area-hook"',
+                 ".gigacode/settings.json": in_toplevel.format("gigacode-hook"),
+                 ".codex/hooks.json": in_toplevel.format("codex-hook")}
+        current = {rel: self.read(rel) for rel in older}
+        for rel, command in older.items():
+            settings = json.loads(current[rel])
+            for groups in settings["hooks"].values():
+                groups[0]["hooks"][0]["command"] = command
+            with open(self.path(rel), "w") as f:
+                json.dump(settings, f)
+        self.install()
+        for rel in older:
+            self.assertEqual(json.loads(self.read(rel)), json.loads(current[rel]), rel)
+        mine = json.loads(current[".claude/settings.json"])
+        mine["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = "uv run .ariadne/bin/area-hook"
+        with open(self.path(".claude/settings.json"), "w") as f:
+            json.dump(mine, f)
+        self.install()
+        self.assertIn("uv run .ariadne/bin/area-hook", self.commands(".claude/settings.json"))
+
     def test_existing_settings_and_hooks_are_kept(self):
         os.makedirs(self.path(".claude"))
         with open(self.path(".claude/settings.json"), "w") as f:

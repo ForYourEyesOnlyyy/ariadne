@@ -33,14 +33,19 @@ BIN = ("area-hook", "area-lint", "area-merge", "area-sync", "areas.py")
 STAMP = re.compile(r"Ariadne-Version: (\S+)")
 OPENCODE_PLUGIN = os.path.join(os.path.dirname(HERE), "opencode", "ariadne.js")
 GIGACODE_HOOK = os.path.join(os.path.dirname(HERE), "gigacode", "hook")
-GIGACODE_COMMAND = 'python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/gigacode-hook" area'
+# Python exits 2 when it cannot open a script, and 2 is how a hook blocks a tool call. So every
+# registered command first checks that the script is there, for checkouts that do not have it.
+IN_TOPLEVEL = 'hook="$(git rev-parse --show-toplevel)/.ariadne/bin/{0}"; [ ! -f "$hook" ] || python3 "$hook" area'
+UNGUARDED = 'python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/{0}" area'
+UNGUARDED_CLAUDE = 'python3 "$CLAUDE_PROJECT_DIR/.ariadne/bin/area-hook"'
+GIGACODE_COMMAND = IN_TOPLEVEL.format("gigacode-hook")
 GIGACODE_HOOKS = {
     "PreToolUse": "^(write_file|edit|replace|notebook_edit)$",
     "PostToolUse": "^(read_file|write_file|edit|replace|notebook_edit)$",
     "SessionStart": "compact",
 }
 CODEX_HOOK = os.path.join(os.path.dirname(HERE), "codex", "hook")
-CODEX_COMMAND = 'python3 "$(git rev-parse --show-toplevel)/.ariadne/bin/codex-hook" area'
+CODEX_COMMAND = IN_TOPLEVEL.format("codex-hook")
 CODEX_HOOKS = {"PreToolUse": "apply_patch", "PostToolUse": "apply_patch|Bash", "SessionStart": "compact"}
 
 
@@ -180,6 +185,28 @@ def uses_gigacode(root, argv):
     return any(os.path.exists(os.path.join(root, name)) for name in (".gigacode", "GIGACODE.md"))
 
 
+def replace_command(hooks, old, new):
+    """Swap a command an earlier install registered for its current form. Says whether it did."""
+    changed = False
+    for groups in hooks.values():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                if hook.get("command") == old:
+                    hook["command"] = new
+                    changed = True
+    return changed
+
+
+def add_hooks(settings, wanted, script, command):
+    """Register `wanted`, or bring an earlier registration up to date. Says whether anything changed."""
+    hooks = settings.setdefault("hooks", {})
+    if script in json.dumps(hooks):
+        return replace_command(hooks, UNGUARDED.format(script), command)
+    for event, groups in wanted.items():
+        hooks.setdefault(event, []).extend(groups)
+    return True
+
+
 def install_gigacode(root):
     vendor(GIGACODE_HOOK, os.path.join(root, ".ariadne", "bin", "gigacode-hook"))
     path = os.path.join(root, ".gigacode", "settings.json")
@@ -197,10 +224,7 @@ def install_gigacode(root):
         print("ACTION: .gigacode/settings.json is not plain JSON, so it was left alone. Add this to it:\n"
               + json.dumps({"hooks": wanted}, indent=2))
         return
-    if "gigacode-hook" not in json.dumps(settings.get("hooks", {})):
-        hooks = settings.setdefault("hooks", {})
-        for event, groups in wanted.items():
-            hooks.setdefault(event, []).extend(groups)
+    if add_hooks(settings, wanted, "gigacode-hook", GIGACODE_COMMAND):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             json.dump(settings, f, indent=2, ensure_ascii=False)
@@ -225,10 +249,7 @@ def install_codex(root):
         print("ACTION: .codex/hooks.json is not plain JSON, so it was left alone. Add this to it:\n"
               + json.dumps({"hooks": wanted}, indent=2))
         return
-    if "codex-hook" not in json.dumps(data.get("hooks", {})):
-        hooks = data.setdefault("hooks", {})
-        for event, groups in wanted.items():
-            hooks.setdefault(event, []).extend(groups)
+    if add_hooks(data, wanted, "codex-hook", CODEX_COMMAND):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
@@ -270,13 +291,18 @@ def main(argv):
     with open(os.path.join(HERE, "templates", "claude-settings.json")) as f:
         wanted = json.load(f)["hooks"]
     hooks = settings.setdefault("hooks", {})
-    changed = False
+    changed = replace_command(hooks, UNGUARDED_CLAUDE, wanted["PreToolUse"][0]["hooks"][0]["command"])
     for event, groups in wanted.items():
         present = json.dumps(hooks.get(event, []))
         for group in groups:
             if "area-hook" not in present:
                 hooks.setdefault(event, []).append(group)
                 changed = True
+                continue
+            for mine in hooks.get(event, []):  # an earlier install's matcher, such as one without Bash
+                if "area-hook" in json.dumps(mine) and mine.get("matcher") != group["matcher"]:
+                    mine["matcher"] = group["matcher"]
+                    changed = True
     if changed:
         os.makedirs(os.path.dirname(settings_path), exist_ok=True)
         with open(settings_path, "w") as f:

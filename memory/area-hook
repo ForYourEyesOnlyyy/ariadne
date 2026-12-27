@@ -3,13 +3,18 @@
 
 Registered for three events (see templates/claude-settings.json):
   PreToolUse on the edit tools   hold the edit once and print the area's entries
+  PreToolUse on Bash             the same for the files a command writes: redirects, tee,
+                                 sed -i, perl -i, mv, cp, rm and the like
   PostToolUse on Read            reading an area file counts as having seen it
   PostToolUse on the edit tools  after an edit to the record, run the linter and report
   SessionStart after compaction  forget what was seen, so entries are shown again
 Any failure lets the edit through: a broken record must never block work.
 
+Each file is checked against the record of the checkout it is in, wherever the session
+started. In a linked worktree that has no record, that is the main checkout's.
+
 With --plugin (the copy registered by the Ariadne plugin itself) it stands aside when the
-repository has its own copy registered, so the entries are never shown twice.
+repository's own copy guards the session, so the entries are never shown twice.
 """
 
 # Vendored into repositories by Ariadne. It is not the host project's code, so it is
@@ -19,12 +24,15 @@ repository has its own copy registered, so the entries are never shown twice.
 # flake8: noqa
 # mypy: ignore-errors
 
+import glob
 import hashlib
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
-import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import areas  # noqa: E402
@@ -35,11 +43,18 @@ something under "In force", or adopts an alternative listed as "Rejected": do no
 Show the user the entry by its id with its recorded reason, say what conflicts, offer the \
 choices with your recommendation, and wait. Going against an entry needs the user's \
 agreement to that entry, named by id.
-If nothing conflicts, repeat the edit; it will go through."""
+If nothing conflicts, repeat the edit or command; it will go through."""
+
+
+STALE_DAYS = 14
 
 
 def state_file(root, event):
-    folder = os.environ.get("ARIADNE_STATE_DIR") or os.path.join(tempfile.gettempdir(), "ariadne-seen")
+    """Which area files this session (or subagent) has seen, kept in .ariadne/state/seen.
+    All worktrees of a repository share the file in its main checkout, so that a compaction
+    clears what was seen in any of them."""
+    root = areas.main_checkout(root) or root
+    folder = os.environ.get("ARIADNE_STATE_DIR") or os.path.join(root, ".ariadne", "state", "seen")
     who = "{}|{}|{}".format(root, event.get("session_id", ""), event.get("agent_id", ""))
     return os.path.join(folder, hashlib.sha1(who.encode()).hexdigest()[:16])
 
@@ -53,79 +68,275 @@ def load(path):
 
 
 def save(path, seen):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    folder = os.path.dirname(path)
+    if not os.path.exists(path):
+        prepare(folder)
     with open(path, "w") as f:
         f.write("\n".join(sorted(seen)))
 
 
-def registered_in_repo(root):
+def prepare(folder):
+    """Create the state folder, ignored by git, and drop sessions not touched for two weeks."""
+    os.makedirs(folder, exist_ok=True)
+    state = os.path.dirname(folder) if os.path.basename(folder) == "seen" else folder
+    ignore = os.path.join(state, ".gitignore")
+    if not os.path.exists(ignore):
+        with open(ignore, "w") as f:
+            f.write("*\n")
+    cutoff = time.time() - STALE_DAYS * 86400
+    for name in os.listdir(folder):
+        old = os.path.join(folder, name)
+        if name != ".gitignore" and os.path.isfile(old) and os.path.getmtime(old) < cutoff:
+            os.remove(old)
+
+
+def registered_in_repo(project):
+    """Whether the repository's own copy guards this session. Claude Code reads the settings of
+    the folder it started in and no other, and the copy has to be there to run."""
     try:
-        with open(os.path.join(root, ".claude", "settings.json")) as f:
-            return "area-hook" in f.read()
+        with open(os.path.join(project, ".claude", "settings.json")) as f:
+            registered = "area-hook" in f.read()
     except OSError:
         return False
+    return registered and os.path.exists(os.path.join(project, ".ariadne", "bin", "area-hook"))
+
+
+# Shell commands that write files are guarded like the edit tools, because an agent that
+# edits with `sed -i` or `cat > file` would otherwise never be shown the record.
+OPERATORS = set("();<>|&")
+REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
+INPUTS = {"<", "<<", "<<-", "<<<", "<&", "<>"}
+WRAPPERS = {"sudo", "command", "builtin", "exec", "nohup", "time", "env", "xargs", "doas"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([\w.-]+)\1")
+MOST_FILES = 1000
+
+
+def without_heredocs(command):
+    """The command with the bodies of its here-documents left out."""
+    kept, ending = [], None
+    for line in command.split("\n"):
+        if ending is not None:
+            if line.strip() == ending:
+                ending = None
+            continue
+        kept.append(line)
+        found = HEREDOC.search(line)
+        if found:
+            ending = found.group(2)
+    return "\n".join(kept)
+
+
+def tokens(command):
+    lexer = shlex.shlex(without_heredocs(command), posix=True, punctuation_chars=True)
+    lexer.whitespace = " \t\r"
+    try:
+        return list(lexer)
+    except ValueError:
+        return []
+
+
+def operands(args, takes_value=lambda option: False):
+    """The arguments that are not options, skipping the value of each option that takes one."""
+    found, skip = [], False
+    for i, word in enumerate(args):
+        if skip:
+            skip = False
+        elif word == "--":
+            return found + args[i + 1:]
+        elif word.startswith("-") and word != "-":
+            skip = takes_value(word)
+        else:
+            found.append(word)
+    return found
+
+
+def in_place(args):
+    return any(a == "--in-place" or a.startswith("--in-place=") or re.match(r"-[a-zA-Z]*i", a) for a in args)
+
+
+def written_by(words, cwd):
+    """The files one simple command writes, not counting its redirects."""
+    while words and (words[0] in WRAPPERS or words[0].startswith("-") or re.match(r"\w+=", words[0])):
+        words = words[1:]
+    if not words:
+        return []
+    name, args = os.path.basename(words[0]), words[1:]
+    if name in SHELLS:
+        flags = [i for i, a in enumerate(args[:-1]) if re.match(r"-[a-zA-Z]*c[a-zA-Z]*$", a)]
+        return shell_writes(args[flags[0] + 1], cwd) if flags else []
+    if name == "tee":
+        return operands(args)
+    if name in ("sed", "gsed") and in_place(args):
+        args = [a for a in args if a != ""]  # BSD `sed -i '' ...`: the empty backup suffix
+        script = lambda o: o in ("-e", "-f", "--expression", "--file")
+        files = operands(args, script)
+        given = any(script(a) or a.startswith(("--expression=", "--file=")) for a in args)
+        return files if given else files[1:]
+    if name in ("perl", "ruby") and in_place(args):
+        script = lambda o: bool(re.match(r"-[a-zA-Z]*[eE]$", o))
+        return operands(args, script)[0 if any(script(a) for a in args) else 1:]
+    if name in ("mv", "cp", "install", "ln"):
+        files = operands(args, lambda o: o in ("-t", "--target-directory", "-m", "-o", "-g", "-S", "--suffix"))
+        if len(files) < 2:
+            return []
+        *sources, dest = files
+        if os.path.isdir(os.path.join(cwd, dest)):
+            written = [os.path.join(dest, os.path.basename(s.rstrip("/"))) for s in sources]
+        else:
+            written = [dest]
+        return written + (sources if name == "mv" else [])
+    if name in ("rm", "unlink", "shred"):
+        return operands(args)
+    if name == "touch":
+        return operands(args, lambda o: o in ("-r", "-d", "-t", "--reference", "--date"))
+    if name == "truncate":
+        return operands(args, lambda o: o in ("-s", "-r", "--size", "--reference"))
+    if name == "dd":
+        return [a[3:] for a in args if a.startswith("of=")]
+    return []
+
+
+def resolve(word, cwd):
+    """The files a written path stands for: a pattern expanded, a folder's files listed.
+    A word with a variable or a command substitution in it cannot be known, so it is left out."""
+    if not word or "$" in word or "`" in word or word.startswith("/dev/"):
+        return []
+    full = os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
+    paths = sorted(glob.glob(full)) if any(c in word for c in "*?[") else [full]
+    files = []
+    for path in paths:
+        if os.path.isdir(path):
+            for folder, _, names in os.walk(path):
+                files += [os.path.join(folder, n) for n in names]
+        else:
+            files.append(path)
+    return files[:MOST_FILES]
+
+
+def shell_writes(command, cwd):
+    """The files a shell command writes to, as absolute paths. `cd` between commands is followed."""
+    found, words = [], []
+    items = tokens(command) + [";"]
+    i = 0
+    while i < len(items):
+        word = items[i]
+        target = items[i + 1] if i + 1 < len(items) else ""
+        if word in REDIRECTS or (word == ">&" and not target.isdigit() and target != "-"):
+            if words and words[-1].isdigit():
+                words.pop()  # the descriptor in `2>file`
+            found += resolve(target, cwd)
+            i += 2
+        elif word in INPUTS or word == ">&":
+            if words and words[-1].isdigit():
+                words.pop()
+            i += 2
+        elif word == "\n" or (word and set(word) <= OPERATORS):
+            if len(words) == 2 and words[0] == "cd":
+                cwd = os.path.join(cwd, os.path.expanduser(words[1]))
+            for written in written_by(words, cwd):
+                found += resolve(written, cwd)
+            words = []
+            i += 1
+        else:
+            words.append(word)
+            i += 1
+    return list(dict.fromkeys(found))
 
 
 def main():
     event = json.load(sys.stdin)
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or areas.repo_root(event.get("cwd") or os.getcwd())
-    root = os.path.realpath(root)
-    folder = areas.areas_dir(root)
-    index = os.path.join(root, folder, "INDEX.md")
-    if not os.path.exists(index):
+    cwd = event.get("cwd") or os.getcwd()
+    project = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or cwd)
+    if "--plugin" in sys.argv and registered_in_repo(project):
         return 0
-    if "--plugin" in sys.argv and registered_in_repo(root):
-        return 0
-    state = state_file(root, event)
+    # The project is the folder the session started in, which may be below the repository's root.
+    root = project if areas.index_of(project) else areas.checkout_of(project) or project
     kind = event.get("hook_event_name")
 
     if kind == "SessionStart":
+        state = state_file(root, event)
         if event.get("source") == "compact" and os.path.exists(state):
             os.remove(state)
         return 0
 
     tool_input = event.get("tool_input") or {}
-    target = tool_input.get("file_path") or tool_input.get("notebook_path")
-    if not target:
-        return 0
-    path = os.path.relpath(os.path.realpath(os.path.join(root, target)), root)
-    if path.startswith(".."):
-        return 0
-    in_record = path.startswith(folder + "/")
+    if event.get("tool_name") == "Bash":
+        if kind != "PreToolUse":
+            return 0
+        targets = shell_writes(str(tool_input.get("command") or ""), cwd)
+    else:
+        targets = [tool_input.get("file_path") or tool_input.get("notebook_path")]
+    found = {}  # each record's root, with the paths it covers
+    for target in filter(None, targets):
+        record = areas.record_for(os.path.realpath(os.path.join(cwd, target)), root)
+        if record:
+            found.setdefault(record[0], []).append(record[1])
 
     if kind == "PostToolUse":
-        if not in_record:
-            return 0
-        save(state, load(state) | {os.path.basename(path)})
-        if event.get("tool_name") == "Read":
-            return 0
-        lint = os.path.join(os.path.dirname(os.path.realpath(__file__)), "area-lint")
-        checked = subprocess.run([sys.executable, lint, "--root", root], capture_output=True, text=True)
-        if checked.returncode != 1:
-            return 0
-        sys.stderr.write("Ariadne: the record does not pass its checks yet.\n" + checked.stdout)
-        return 2
-    if kind != "PreToolUse" or in_record:
+        for root, paths in found.items():
+            return after(event, root, paths[0])
         return 0
-
-    seen = load(state)
-    unseen = [r.file for r in areas.parse_index(index) if r.matches(path) and r.file not in seen]
-    if not unseen:
+    if kind != "PreToolUse":
         return 0
-    shown = []
-    for file in dict.fromkeys(unseen):
-        area = areas.parse_area(os.path.join(root, folder, file))
-        if area.entries:
-            shown.append("From {}/{}:\n\n{}".format(
-                folder, file, areas.render_entries(os.path.join(root, folder, file))))
-    save(state, seen | set(unseen))
+    held, shown = [], []
+    for root, paths in found.items():
+        more_held, more_shown = unread(event, root, paths)
+        held += more_held
+        shown += more_shown
     if not shown:
         return 0
     sys.stderr.write(
-        "Ariadne: {} is in an area with recorded decisions you have not read in this session. "
-        "This edit was held once so that you read them first.\n\n{}\n\n{}\n".format(
-            path, "\n\n".join(shown), RULE))
+        "Ariadne: {} {} in an area with recorded decisions you have not read in this session. "
+        "This {} was held once so that you read them first.\n\n{}\n\n{}\n".format(
+            ", ".join(held), "is" if len(held) == 1 else "are",
+            "command" if event.get("tool_name") == "Bash" else "edit",
+            "\n\n".join(shown), RULE))
     return 2
+
+
+def after(event, root, path):
+    """After a read or an edit of `path`: note an area file as seen, and lint an edited one."""
+    folder = areas.areas_dir(root)
+    if not path.startswith(folder + "/"):
+        return 0
+    state = state_file(root, event)
+    save(state, load(state) | {os.path.join(root, path)})
+    if event.get("tool_name") == "Read":
+        return 0
+    lint = os.path.join(os.path.dirname(os.path.realpath(__file__)), "area-lint")
+    checked = subprocess.run([sys.executable, lint, "--root", root], capture_output=True, text=True)
+    if checked.returncode != 1:
+        return 0
+    sys.stderr.write("Ariadne: the record does not pass its checks yet.\n" + checked.stdout)
+    return 2
+
+
+def unread(event, root, paths):
+    """(paths to hold, entries to show) for the areas of `paths` this session has not read.
+    Marks those areas as seen."""
+    folder = areas.areas_dir(root)
+    state = state_file(root, event)
+    seen = load(state)
+    rows = areas.parse_index(areas.index_of(root))
+    unseen, held = [], []
+    for path in paths:
+        if path.startswith(folder + "/"):
+            continue
+        files = [os.path.join(folder, r.file) for r in rows if r.matches(path)]
+        files = [f for f in files if os.path.join(root, f) not in seen and f not in unseen]
+        if files:
+            unseen += files
+            held.append(path)
+    if not unseen:
+        return [], []
+    shown = []
+    for file in unseen:
+        full = os.path.join(root, file)
+        if areas.parse_area(full).entries:
+            shown.append("From {}:\n\n{}".format(file, areas.render_entries(full)))
+    save(state, seen | {os.path.join(root, f) for f in unseen})
+    return (held, shown) if shown else ([], [])
 
 
 if __name__ == "__main__":
