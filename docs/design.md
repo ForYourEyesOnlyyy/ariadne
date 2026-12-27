@@ -134,6 +134,8 @@ The hook is installed into the repository by onboarding (the script under `.aria
 
 The hook is a backstop, not a second planning step. In the pipeline, prior work reads the record before any decision is made, so the hook stays silent. It speaks only when an edit reaches an area that prior work missed, or when someone works outside the pipeline. Even then it costs one retried edit when the entries do not conflict, and it stops the work only on a real conflict.
 
+The hook checks each file against the record of the checkout the file is in, not the folder the session started in. A wave's tasks edit in worktrees while the session stays in the main checkout, and a session may start below the repository's root. In a worktree without a record, the main checkout's applies.
+
 After a context compaction the seen-areas state is cleared, so the entries are delivered again.
 
 ### The conflict rule
@@ -151,7 +153,7 @@ The hook fires at the first edit, which is after the agent has formed a plan. To
 ### Limits
 
 - The hook delivers entries. Judging that a request conflicts with them is still the model's call.
-- Edits made through shell commands bypass a hook on the edit tools.
+- The hook also reads shell commands for the files they write (redirects, `tee`, `sed -i`, `mv`, `cp`, `rm` and the like), but a write hidden inside a program or script, or a path built from a variable, still goes through unseen.
 - A record written on a feature branch is invisible from other branches until merge.
 
 ## 6. Onboarding

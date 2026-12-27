@@ -89,7 +89,7 @@ def codex_agent(path, models):
 
 def hook_groups():
     def group(matcher, kind):
-        command = 'python3 "{}" {}'.format(HOOK, kind)
+        command = '[ ! -f "{0}" ] || python3 "{0}" {1}'.format(HOOK, kind)
         return {"matcher": matcher, "hooks": [{"type": "command", "command": command}]}
     return {
         "PreToolUse": [group("apply_patch", "area"), group("spawn_agent", "progress")],
