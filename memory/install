@@ -16,7 +16,8 @@ For Codex (with --codex, or when the repository already has .codex/) it copies c
 Every copied script carries an `Ariadne-Version:` line near its top, naming the Ariadne it came from.
 --upgrade rewrites only the scripts the repository already has, plus helpers added to
 .ariadne/bin since; it touches no record, setting or git hook.
-It never overwrites an existing index, area file, setting or git hook. Lines it prints
+It never overwrites an existing index, area file, setting or git hook. Without --areas it uses
+the folder .ariadne/config.yaml names, else docs/areas; with it, it changes only that line. Lines it prints
 that start with ACTION or NOTE need a person or the onboarding agent to act on them.
 """
 
@@ -29,6 +30,9 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+from areas import areas_dir  # noqa: E402
+
 BIN = ("area-hook", "area-lint", "area-merge", "area-sync", "areas.py")
 STAMP = re.compile(r"Ariadne-Version: (\S+)")
 OPENCODE_PLUGIN = os.path.join(os.path.dirname(HERE), "opencode", "ariadne.js")
@@ -259,23 +263,50 @@ def install_codex(root):
           "reviews and trusts them with /hooks.")
 
 
+def set_areas(root, folder):
+    """Name the areas folder in .ariadne/config.yaml, leaving every other line as it is."""
+    path = os.path.join(root, ".ariadne", "config.yaml")
+    text = ""
+    if os.path.exists(path):
+        with open(path) as f:
+            text = f.read()
+    line = "areas: {}".format(folder)
+    text, found = re.subn(r"(?m)^areas:[ \t]*[^\s#]*", lambda _: line, text, count=1)
+    if not found:
+        text += ("\n" if text and not text.endswith("\n") else "") + line + "\n"
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def ignore(root, names):
+    """Add each of `names` that .ariadne/.gitignore does not list yet."""
+    path = os.path.join(root, ".ariadne", ".gitignore")
+    text = ""
+    if os.path.exists(path):
+        with open(path) as f:
+            text = f.read()
+    missing = [n for n in names if n not in text.split("\n")]
+    if missing:
+        with open(path, "a") as f:
+            f.write(("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n")
+
+
 def main(argv):
     root = os.path.abspath(argv[0])
     if "--check" in argv:
         return check(root)
     if "--upgrade" in argv:
         return upgrade(root)
-    areas = argv[argv.index("--areas") + 1].rstrip("/") if "--areas" in argv else "docs/areas"
+    current = areas_dir(root)
+    areas = argv[argv.index("--areas") + 1].rstrip("/") if "--areas" in argv else current
 
     bin_dir = os.path.join(root, ".ariadne", "bin")
     os.makedirs(bin_dir, exist_ok=True)
     for name in BIN:
         vendor(os.path.join(HERE, name), os.path.join(bin_dir, name))
-    with open(os.path.join(root, ".ariadne", ".gitignore"), "w") as f:
-        f.write("work/\nruns.jsonl\n")
-    if areas != "docs/areas":
-        with open(os.path.join(root, ".ariadne", "config.yaml"), "w") as f:
-            f.write("areas: {}\n".format(areas))
+    ignore(root, ("work/", "runs.jsonl"))
+    if areas != current:
+        set_areas(root, areas)
 
     os.makedirs(os.path.join(root, areas), exist_ok=True)
     for name in ("INDEX.md", "README.md"):

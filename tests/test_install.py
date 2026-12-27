@@ -148,6 +148,28 @@ class InstallCase(InstallBase):
         self.assertTrue(os.path.exists(self.path("docs/decisions/INDEX.md")))
         self.assertIn("areas: docs/decisions", self.read(".ariadne/config.yaml"))
 
+    def test_a_second_run_keeps_the_config(self):
+        self.install("--areas", "docs/decisions")
+        config = "# ours\nareas: docs/decisions  # moved\nwatch: off\nmodels:\n  top: opus\n"
+        with open(self.path(".ariadne/config.yaml"), "w") as f:
+            f.write(config)
+        with open(self.path(".ariadne/.gitignore"), "a") as f:
+            f.write("scratch/")
+        for args in ((), ("--areas", "docs/decisions")):
+            self.install(*args)
+            self.assertEqual(self.read(".ariadne/config.yaml"), config)
+            self.assertFalse(os.path.exists(self.path("docs/areas")))
+        self.assertEqual(self.read(".ariadne/.gitignore"), "work/\nruns.jsonl\nscratch/")
+        self.install("--areas", "docs/areas")
+        self.assertEqual(self.read(".ariadne/config.yaml"), config.replace("docs/decisions", "docs/areas"))
+
+    def test_naming_the_areas_folder_adds_to_an_existing_config(self):
+        os.makedirs(self.path(".ariadne"))
+        with open(self.path(".ariadne/config.yaml"), "w") as f:
+            f.write("notes: off")
+        self.install("--areas", "docs/decisions")
+        self.assertEqual(self.read(".ariadne/config.yaml"), "notes: off\nareas: docs/decisions\n")
+
     def test_pre_commit_blocks_a_broken_record(self):
         self.install()
         with open(self.path("docs/areas/INDEX.md"), "a") as f:
