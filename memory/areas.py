@@ -32,6 +32,57 @@ def repo_root(start):
     return p.stdout.strip() if p.returncode == 0 else os.path.abspath(start)
 
 
+def checkout_of(path):
+    """The top folder of the git checkout holding `path`, which need not exist yet, or None."""
+    folder = path
+    while True:
+        if os.path.exists(os.path.join(folder, ".git")):
+            return folder
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return None
+        folder = parent
+
+
+def main_checkout(top):
+    """The main checkout of the repository whose linked worktree is at `top`, or None when `top`
+    is not a linked worktree. Read from git's own files, as the hook runs on every edit."""
+    try:
+        with open(os.path.join(top, ".git")) as f:
+            text = f.read()
+        gitdir = os.path.join(top, text.partition("gitdir:")[2].strip())
+        with open(os.path.join(gitdir, "commondir")) as f:
+            common = os.path.realpath(os.path.join(gitdir, f.read().strip()))
+    except OSError:  # a folder: the main checkout itself. No commondir: a submodule.
+        return None
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def index_of(root):
+    """The path of the record's index in `root`, or None when it has no record."""
+    index = os.path.join(root, areas_dir(root), "INDEX.md")
+    return index if os.path.exists(index) else None
+
+
+def record_for(path, session_root):
+    """(root, relative path): the checkout whose record covers `path`, and what its globs match.
+
+    A worktree's files answer to the worktree's own record, and to the main checkout's when it
+    has none. Files elsewhere answer to the record of the folder the session is in.
+    """
+    inside = path.startswith(session_root + os.sep)
+    top = checkout_of(os.path.dirname(path))
+    if inside and top == checkout_of(session_root) and index_of(session_root):
+        return session_root, os.path.relpath(path, session_root)
+    if top:
+        for root in (top, main_checkout(top)):
+            if root and index_of(root):
+                return root, os.path.relpath(path, top)
+    if inside and index_of(session_root):
+        return session_root, os.path.relpath(path, session_root)
+    return None
+
+
 def areas_dir(root):
     """The areas folder, relative to root: `areas:` in .ariadne/config.yaml, else the default."""
     try:

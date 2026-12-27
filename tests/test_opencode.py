@@ -78,6 +78,17 @@ class PluginCase(RepoCase):
         self.assertIsNone(held[1])
         self.assertIn("cli-1:", held[2])
 
+    def test_an_edit_in_a_worktree_is_held(self):
+        g = ["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@t"]
+        tree = self.path(".ariadne", "work", "s", "wt", "T1")
+        for args in (["add", "-A"], ["commit", "-qm", "init"], ["worktree", "add", "-q", "--detach", tree]):
+            subprocess.run(g + args, check=True, capture_output=True)
+        out = self.drive([edit(os.path.join(tree, "src/cli.py")),
+                          {"hook": "before", "tool": "bash", "sessionID": "s2",
+                           "input": {"command": "echo x > src/cli.py", "workdir": tree}}])
+        self.assertIn("cli-1:", out["results"][0]["held"])
+        self.assertIn("cli-1:", out["results"][1]["held"])
+
     def test_v1_argument_names_and_hooks(self):
         out = self.drive([
             {"hook": "before", "tool": "write", "input": {"filePath": self.path("src/storage/new.py"), "content": ""}},

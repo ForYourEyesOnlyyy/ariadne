@@ -11,7 +11,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOK = os.path.join(ROOT, "memory", "area-hook")
 
 
-class HookCase(unittest.TestCase):
+class RepoCase(unittest.TestCase):
+    project = None  # the folder the session started in, when it is not the root
+    args = ()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = os.path.realpath(self.tmp.name)
@@ -38,14 +41,20 @@ class HookCase(unittest.TestCase):
             key = "notebook_path" if tool == "NotebookEdit" else "file_path"
             payload["tool_input"] = {key: path if os.path.isabs(path) else os.path.join(self.root, path)}
         payload.update(extra)
-        env = dict(os.environ, ARIADNE_STATE_DIR=self.state, CLAUDE_PROJECT_DIR=self.root)
-        p = subprocess.run([sys.executable, HOOK], input=json.dumps(payload),
+        env = dict(os.environ, ARIADNE_STATE_DIR=self.state, CLAUDE_PROJECT_DIR=self.project or self.root)
+        p = subprocess.run([sys.executable, HOOK, *self.args], input=json.dumps(payload),
                            capture_output=True, text=True, env=env)
         return p.returncode, p.stderr
 
     def edit(self, path, **kw):
         return self.run_hook("PreToolUse", "Edit", path, **kw)
 
+    def bash(self, command, cwd=None, **kw):
+        return self.run_hook("PreToolUse", tool_input={"command": command}, tool_name="Bash",
+                             **dict(kw, cwd=cwd or self.root))
+
+
+class HookCase(RepoCase):
     def test_first_edit_in_an_area_is_held_with_its_entries(self):
         code, err = self.edit("src/storage/json_store.py")
         self.assertEqual(code, 2)
@@ -110,6 +119,7 @@ class HookCase(unittest.TestCase):
             return subprocess.run([sys.executable, HOOK, "--plugin"], input=json.dumps(payload),
                                   capture_output=True, text=True, env=env).returncode
         self.write(".claude/settings.json", '{"hooks": {"PreToolUse": [{"hooks": [{"command": "x/area-hook"}]}]}}')
+        self.write(".ariadne/bin/area-hook", "")
         self.assertEqual(plugin_edit(), 0)
         os.remove(os.path.join(self.root, ".claude/settings.json"))
         self.assertEqual(plugin_edit(), 2)
@@ -129,10 +139,6 @@ class HookCase(unittest.TestCase):
     def test_no_index_is_inert(self):
         os.remove(os.path.join(self.root, "docs/areas/INDEX.md"))
         self.assertEqual(self.edit("src/cli.py"), (0, ""))
-
-    def bash(self, command, cwd=None, **kw):
-        return self.run_hook("PreToolUse", tool_input={"command": command}, tool_name="Bash",
-                             **dict(kw, cwd=cwd or self.root))
 
     def test_a_shell_write_in_an_area_is_held_once(self):
         code, err = self.bash("echo x > src/storage/json_store.py")
@@ -215,6 +221,105 @@ class HookCase(unittest.TestCase):
         self.assertEqual(self.edit("src/cli.py")[0], 0)
         p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
         self.assertEqual(p.returncode, 0)
+
+
+class WorktreeCase(RepoCase):
+    """A wave's tasks run in worktrees under .ariadne/work, while the session stays where it started."""
+
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "init")
+        self.tree = self.worktree(".ariadne/work/s/wt/T1")
+
+    def git(self, *args, cwd=None):
+        subprocess.run(["git", "-C", cwd or self.root, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                       check=True, capture_output=True)
+
+    def worktree(self, rel):
+        path = os.path.normpath(os.path.join(self.root, rel))
+        self.git("worktree", "add", "-q", "--detach", path)
+        return path
+
+    def test_an_edit_in_a_worktree_is_held_once(self):
+        for tool in ("Edit", "Write"):
+            target = os.path.join(self.tree, "src/cli.py")
+            code, err = self.run_hook("PreToolUse", tool, target, session=tool)
+            self.assertEqual(code, 2)
+            self.assertIn("cli-1:", err)
+            self.assertIn("src/cli.py is in an area", err)
+            self.assertEqual(self.run_hook("PreToolUse", tool, target, session=tool), (0, ""))
+
+    def test_a_shell_write_in_a_worktree_is_held(self):
+        for command, cwd in (("echo x > src/cli.py", self.tree),
+                             ("echo x > .ariadne/work/s/wt/T1/src/cli.py", self.root),
+                             ("cd .ariadne/work/s/wt/T1 && sed -i s/a/b/ src/cli.py", self.root)):
+            with self.subTest(command=command):
+                code, err = self.bash(command, cwd=cwd, session=command)
+                self.assertEqual(code, 2)
+                self.assertIn("cli-1:", err)
+
+    def test_a_worktree_outside_the_main_checkout_is_guarded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = self.worktree(os.path.join(os.path.realpath(folder), "wt"))
+            self.assertEqual(self.edit(os.path.join(tree, "src/cli.py"))[0], 2)
+
+    def test_a_worktree_answers_to_its_own_record(self):
+        with open(os.path.join(self.tree, "docs/areas/cli.md"), "w") as f:
+            f.write(CLI.replace("cli-1:", "cli-9:"))
+        self.assertIn("cli-9:", self.edit(os.path.join(self.tree, "src/cli.py"))[1])
+        self.assertIn("cli-1:", self.edit("src/cli.py")[1])
+
+    def test_a_worktree_without_a_record_uses_the_main_checkouts(self):
+        self.git("rm", "-rq", "docs", cwd=self.tree)
+        self.assertIn("cli-1:", self.edit(os.path.join(self.tree, "src/cli.py"))[1])
+        self.assertEqual(self.edit("src/cli.py"), (0, ""))
+
+    def test_reading_the_area_file_in_a_worktree_counts_there(self):
+        self.run_hook("PostToolUse", "Read", os.path.join(self.tree, "docs/areas/cli.md"))
+        self.assertEqual(self.edit(os.path.join(self.tree, "src/cli.py")), (0, ""))
+
+    def test_a_broken_record_in_a_worktree_is_reported(self):
+        area = os.path.join(self.tree, "docs/areas/cli.md")
+        with open(area, "w") as f:
+            f.write("# CLI\n\n## In force\n### cli-1: no date\n")
+        code, err = self.run_hook("PostToolUse", "Edit", area)
+        self.assertEqual(code, 2)
+        self.assertIn("does not pass its checks", err)
+
+    def test_compaction_clears_what_was_seen_in_worktrees(self):
+        target = os.path.join(self.tree, "src/cli.py")
+        self.edit(target)
+        self.run_hook("SessionStart", source="compact")
+        self.assertEqual(self.edit(target)[0], 2)
+
+    def test_a_session_started_in_a_subfolder_is_guarded(self):
+        self.project = os.path.join(self.root, "src")
+        for target in ("src/cli.py", os.path.join(self.tree, "src/cli.py")):
+            self.assertEqual(self.edit(target, cwd=self.project)[0], 2)
+        self.assertEqual(self.bash("echo x > storage/json_store.py", cwd=self.project)[0], 2)
+        self.run_hook("SessionStart", source="compact")
+        self.assertEqual(self.edit("src/cli.py")[0], 2)
+
+    def test_the_plugin_copy_stays_when_the_repository_copy_is_not_loaded(self):
+        self.write(".claude/settings.json", '{"hooks": {"PreToolUse": "area-hook"}}')
+        self.args = ["--plugin"]
+        self.assertEqual(self.edit("src/cli.py")[0], 2)  # registered, but there is no script to run
+        self.write(".ariadne/bin/area-hook", "")
+        self.assertEqual(self.edit("src/cli.py", session="s2")[0], 0)
+        self.project = os.path.join(self.root, "src")  # Claude Code does not read the root's settings here
+        self.assertEqual(self.edit("src/cli.py", session="s3")[0], 2)
+
+    def test_the_state_leaves_worktrees_clean(self):
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root)
+        env.pop("ARIADNE_STATE_DIR", None)
+        payload = {"session_id": "s1", "cwd": self.root, "hook_event_name": "PreToolUse", "tool_name": "Edit",
+                   "tool_input": {"file_path": os.path.join(self.tree, "src/cli.py")}}
+        p = subprocess.run([sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 2)
+        self.assertFalse(os.path.exists(os.path.join(self.tree, ".ariadne")))
+        self.git("worktree", "remove", self.tree)
 
 
 if __name__ == "__main__":

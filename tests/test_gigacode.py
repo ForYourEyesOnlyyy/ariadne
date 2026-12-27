@@ -112,6 +112,20 @@ class HookCase(RepoCase):
     def test_other_tools_pass(self):
         self.assertEqual(self.before("run_shell_command", command="rm -rf src")[0], 0)
 
+    def test_an_edit_in_a_worktree_is_held(self):
+        g = ["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@t"]
+        tree = self.path(".ariadne", "work", "s", "wt", "T1")
+        for args in (["add", "-A"], ["commit", "-qm", "init"], ["worktree", "add", "-q", "--detach", tree]):
+            subprocess.run(g + args, check=True, capture_output=True)
+        code, _, err = self.before("edit", file_path=os.path.join(tree, "src/cli.py"))
+        self.assertEqual(code, 2)
+        self.assertIn("cli-1:", err)
+
+    def test_checkout_copy_stays_when_the_repository_copy_has_no_script(self):
+        subprocess.run([sys.executable, MEMORY_INSTALL, self.root, "--gigacode"], check=True, capture_output=True)
+        os.remove(self.path(".ariadne", "bin", "gigacode-hook"))
+        self.assertEqual(self.before("edit", file_path=self.path("src/cli.py"))[0], 2)
+
     def test_checkout_copy_stands_aside_for_the_repository_copy(self):
         subprocess.run([sys.executable, MEMORY_INSTALL, self.root, "--gigacode"], check=True, capture_output=True)
         self.assertEqual(self.before("edit", file_path=self.path("src/cli.py"))[0], 0)

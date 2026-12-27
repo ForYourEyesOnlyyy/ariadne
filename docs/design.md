@@ -134,6 +134,8 @@ The hook is installed into the repository by onboarding (the script under `.aria
 
 The hook is a backstop, not a second planning step. In the pipeline, prior work reads the record before any decision is made, so the hook stays silent. It speaks only when an edit reaches an area that prior work missed, or when someone works outside the pipeline. Even then it costs one retried edit when the entries do not conflict, and it stops the work only on a real conflict.
 
+The hook checks each file against the record of the checkout the file is in, not the folder the session started in. A wave's tasks edit in worktrees while the session stays in the main checkout, and a session may start below the repository's root. In a worktree without a record, the main checkout's applies.
+
 After a context compaction the seen-areas state is cleared, so the entries are delivered again.
 
 ### The conflict rule
