@@ -10,7 +10,10 @@ import os
 import subprocess
 import sys
 import tempfile
-import tomllib
+try:
+    import tomllib
+except ImportError:  # Python before 3.11; only the role-file checks need it
+    tomllib = None
 import unittest
 
 from test_area_lint import CLI, INDEX, STORAGE
@@ -274,6 +277,8 @@ class InstallCase(unittest.TestCase):
             return f.read()
 
     def agent(self, role):
+        if tomllib is None:
+            self.skipTest("needs Python 3.11 or later to read TOML")
         return tomllib.loads(self.read("agents", "ariadne-{}.toml".format(role)))
 
     def hooks(self):
