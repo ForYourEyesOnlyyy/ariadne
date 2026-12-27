@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 
@@ -516,8 +517,7 @@ class ServerTest(RunCase):
     def setUp(self):
         super().setUp()
         self.open_run()
-        self.server = watch.ThreadingHTTPServer(("127.0.0.1", 0), watch.Handler)
-        self.server.daemon_threads = True
+        self.server = watch.PageServer(("127.0.0.1", 0), watch.Handler)
         self.port = self.server.server_address[1]
         watch.Handler.root, watch.Handler.port = self.root, self.port
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -533,6 +533,12 @@ class ServerTest(RunCase):
             req.add_header("Host", host)
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, r.headers.get("Content-Type"), r.read()
+
+    def test_the_server_starts_without_a_dns_lookup(self):
+        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("looked up a name")):
+            server = watch.PageServer(("127.0.0.1", 0), watch.Handler)
+        self.addCleanup(server.server_close)
+        self.assertEqual(server.server_name, "127.0.0.1")
 
     def test_the_page_and_the_state_are_served(self):
         status, kind, body = self.get("/")
