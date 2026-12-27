@@ -151,7 +151,7 @@ It takes one sitting and stops twice for your review. [What happens during onboa
 ## What you get
 
 - **A record of decisions.** `docs/areas/` holds one Markdown file per part of your code. Each lists what you decided and what you tried and dropped, with the reason and a link to where it came from. Your team reviews changes to it along with the code.
-- **A check before every edit.** A small hook pauses the agent the first time it edits code in an area it hasn't read up on. The agent reads the decisions, then carries on. This works even when the pipeline isn't running.
+- **A check before the first edit in each area.** A small hook pauses the agent the first time it edits code in an area it hasn't read up on in this session. The agent reads the decisions, repeats the edit, and works in that area without another pause. This works even when the pipeline isn't running.
 - **A pipeline for changes.** Small fixes take a short path. Bigger features get a plan you approve, builders working in parallel, and reviews.
 - **A live progress page.** A local page at `http://127.0.0.1:4747` shows what the agent is doing right now, in plain words.
 
