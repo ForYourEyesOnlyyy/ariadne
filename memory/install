@@ -163,6 +163,11 @@ def main(argv):
             if "area-hook" not in present:
                 hooks.setdefault(event, []).append(group)
                 changed = True
+                continue
+            for mine in hooks.get(event, []):  # an earlier install's matcher, such as one without Bash
+                if "area-hook" in json.dumps(mine) and mine.get("matcher") != group["matcher"]:
+                    mine["matcher"] = group["matcher"]
+                    changed = True
     if changed:
         os.makedirs(os.path.dirname(settings_path), exist_ok=True)
         with open(settings_path, "w") as f:

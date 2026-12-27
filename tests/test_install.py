@@ -57,6 +57,17 @@ class InstallCase(unittest.TestCase):
         self.assertEqual(self.read(".claude/settings.json"), before)
         self.assertIn("cli.md", self.read("docs/areas/INDEX.md"))
 
+    def test_a_second_run_adds_bash_to_an_older_matcher(self):
+        self.install()
+        settings = json.loads(self.read(".claude/settings.json"))
+        settings["hooks"]["PreToolUse"][0]["matcher"] = "Edit|Write|MultiEdit|NotebookEdit"
+        with open(self.path(".claude/settings.json"), "w") as f:
+            json.dump(settings, f)
+        self.install()
+        settings = json.loads(self.read(".claude/settings.json"))
+        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Edit|Write|MultiEdit|NotebookEdit|Bash")
+        self.assertEqual(len(self.hook_commands()), 3)
+
     def test_existing_settings_and_hooks_are_kept(self):
         os.makedirs(self.path(".claude"))
         with open(self.path(".claude/settings.json"), "w") as f:

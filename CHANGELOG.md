@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+Shell writes are guarded too
+- The pre-edit hook now also holds Bash commands that write into an area: `>` and `>>` redirects, `tee`, `sed -i`, `perl -i`, `mv`, `cp`, `install`, `ln`, `rm`, `touch`, `truncate` and `dd of=`, including inside `bash -c '...'` and after a `cd` in the same command. Globs are expanded and a folder counts as the files in it. A command that only reads, or writes outside every area, passes untouched, as do paths built from variables, which cannot be known before the command runs.
+- In OpenCode the plugin does the same for the `bash` tool, honouring its `workdir`.
+- The Claude Code matcher is now `Edit|Write|MultiEdit|NotebookEdit|Bash`, in the plugin and in the template. Running `install` again updates an older registration in `.claude/settings.json`.
+
+Seen state in the repository
+- What each session has read is kept in `.ariadne/state/seen/` instead of the system temp folder, so it survives the temp folder being cleared and stays with the repository. The folder ignores itself in git, and sessions untouched for two weeks are dropped. `ARIADNE_STATE_DIR` still overrides the location.
+
+Upgrading
+- Run `install` again in an onboarded repository to get the new hook and matcher.
+
+Known limits
+- Writes made by a program the hook cannot read, such as `python -c`, a script, `git checkout -- file` or `git mv`, are not guarded. Codex and GigaCode still guard only their patch and edit tools.
+
 Continuous integration
 - GitHub Actions runs the test suite on every pull request and push to `main`: Python 3.9 (what macOS ships as `python3`) on Ubuntu 24.04, and Python 3.14 on the latest Ubuntu and macOS, with Node.js for the OpenCode plugin tests.
 - The Codex role-file checks skip on Python before 3.11, which has no `tomllib`. The hooks themselves still run on 3.9.

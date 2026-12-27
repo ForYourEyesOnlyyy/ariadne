@@ -94,6 +94,21 @@ class PluginCase(RepoCase):
                                    "sessionID": api}], api=api)
                 self.assertIn("cli-1:", out["results"][0]["held"])
 
+    def test_a_shell_command_that_writes_an_area_is_held(self):
+        for api in ("v2", "v1"):
+            with self.subTest(api=api):
+                out = self.drive([
+                    {"hook": "before", "tool": "bash", "input": {"command": "cat src/cli.py"}, "sessionID": api},
+                    {"hook": "before", "tool": "bash", "input": {"command": "echo x > cli.py", "workdir": "src"},
+                     "sessionID": api},
+                    {"hook": "before", "tool": "bash", "input": {"command": "echo x > cli.py", "workdir": "src"},
+                     "sessionID": api},
+                ], api=api)
+                held = [r["held"] for r in out["results"]]
+                self.assertIsNone(held[0])
+                self.assertIn("cli-1:", held[1])
+                self.assertIsNone(held[2])
+
     def test_reading_the_area_file_counts_as_seen(self):
         out = self.drive([
             {"hook": "after", "tool": "read", "input": {"path": self.path("docs/areas/storage.md")}},
