@@ -1,6 +1,6 @@
 ---
 name: ariadne-reviewer
-description: Reviews a diff for the ariadne skill through one lens: quality, design or final. Dispatched by the ariadne skill only.
+description: Reviews a diff for the ariadne skill through one lens (quality, design or final). Dispatched by the ariadne skill only.
 model: inherit
 tools: Read, Grep, Glob, Bash
 ---
