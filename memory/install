@@ -2,6 +2,8 @@
 """Install the Ariadne memory module into a repository. Run once by onboarding; safe to repeat.
 
 Usage: install <repo-root> [--areas DIR] [--opencode] [--gigacode] [--codex]
+       install <repo-root> --upgrade   refresh the scripts already copied into the repository
+       install <repo-root> --check     say whether they are older than this Ariadne (exit 1 if so)
 
 Copies the hook, the linter and the merge and sync helpers to .ariadne/bin, creates the areas folder with an empty
 index, registers the hook in .claude/settings.json and the linter as git's pre-commit.
@@ -11,18 +13,24 @@ For GigaCode (with --gigacode, or when the repository already has .gigacode/ or 
 it copies gigacode/hook to .ariadne/bin/gigacode-hook and registers it in .gigacode/settings.json.
 For Codex (with --codex, or when the repository already has .codex/) it copies codex/hook to
 .ariadne/bin/codex-hook and registers it in .codex/hooks.json.
+Every copied script carries an `Ariadne-Version:` line near its top, naming the Ariadne it came from.
+--upgrade rewrites only the scripts the repository already has, plus helpers added to
+.ariadne/bin since; it touches no record, setting or git hook.
 It never overwrites an existing index, area file, setting or git hook. Lines it prints
 that start with ACTION or NOTE need a person or the onboarding agent to act on them.
 """
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+BIN = ("area-hook", "area-lint", "area-merge", "area-sync", "areas.py")
+STAMP = re.compile(r"Ariadne-Version: (\S+)")
 OPENCODE_PLUGIN = os.path.join(os.path.dirname(HERE), "opencode", "ariadne.js")
 GIGACODE_HOOK = os.path.join(os.path.dirname(HERE), "gigacode", "hook")
 # Python exits 2 when it cannot open a script, and 2 is how a hook blocks a tool call. So every
@@ -39,6 +47,108 @@ GIGACODE_HOOKS = {
 CODEX_HOOK = os.path.join(os.path.dirname(HERE), "codex", "hook")
 CODEX_COMMAND = IN_TOPLEVEL.format("codex-hook")
 CODEX_HOOKS = {"PreToolUse": "apply_patch", "PostToolUse": "apply_patch|Bash", "SessionStart": "compact"}
+
+
+def version():
+    try:
+        with open(os.path.join(os.path.dirname(HERE), ".claude-plugin", "plugin.json")) as f:
+            return json.load(f)["version"]
+    except (OSError, ValueError, KeyError):
+        return "0.0.0"
+
+
+VERSION = version()
+
+
+def as_tuple(text):
+    return tuple(int(n) for n in re.findall(r"\d+", text or "0")[:3])
+
+
+def vendor(source, target):
+    """Copy a script into the repository with a line naming this Ariadne's version."""
+    with open(source) as f:
+        lines = f.read().split("\n")
+    mark = "//" if source.endswith(".js") else "#"
+    at = 1 if lines and lines[0].startswith("#!") else 0
+    lines.insert(at, "{} Ariadne-Version: {}".format(mark, VERSION))
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w") as f:
+        f.write("\n".join(lines))
+    shutil.copymode(source, target)
+
+
+def stamp(path):
+    """The Ariadne version a copied script names, or None for a copy made before stamps."""
+    try:
+        with open(path) as f:
+            head = f.read(2000)
+    except OSError:
+        return None
+    found = STAMP.search(head)
+    return found.group(1) if found else None
+
+
+def vendored(root):
+    """(source, path in the repository) for every script install copies."""
+    pairs = [(os.path.join(HERE, name), os.path.join(".ariadne", "bin", name)) for name in BIN]
+    return pairs + [(OPENCODE_PLUGIN, os.path.join(".opencode", "plugins", "ariadne-area-hook.js")),
+                    (GIGACODE_HOOK, os.path.join(".ariadne", "bin", "gigacode-hook")),
+                    (CODEX_HOOK, os.path.join(".ariadne", "bin", "codex-hook"))]
+
+
+def outdated(root):
+    """{path: its version or None} for each copied script older than this Ariadne."""
+    found = {}
+    for _, rel in vendored(root):
+        if os.path.exists(os.path.join(root, rel)):
+            v = stamp(os.path.join(root, rel))
+            if v is None or as_tuple(v) < as_tuple(VERSION):
+                found[rel] = v
+    return found
+
+
+def describe(versions):
+    return ", ".join(sorted({v or "unstamped" for v in versions}))
+
+
+def check(root):
+    old = outdated(root)
+    if not old:
+        return 0
+    print("NOTE: the Ariadne scripts in this repository ({}) are older than the installed Ariadne {} "
+          "(theirs: {}). Refresh them with: python3 {} {} --upgrade".format(
+              ", ".join(sorted(old)), VERSION, describe(old.values()), os.path.join(HERE, "install"), root))
+    return 1
+
+
+def upgrade(root):
+    if not os.path.isdir(os.path.join(root, ".ariadne", "bin")):
+        print("ACTION: Ariadne is not installed in {}; run install without --upgrade first.".format(root))
+        return 1
+    old = outdated(root)
+    done, newer = [], []
+    for source, rel in vendored(root):
+        target = os.path.join(root, rel)
+        present = os.path.exists(target)
+        if present and rel not in old:
+            if as_tuple(stamp(target)) > as_tuple(VERSION):
+                newer.append(rel)
+            continue
+        if present or os.path.basename(rel) in BIN:
+            vendor(source, target)
+            done.append(rel)
+    if done:
+        print("Upgraded to Ariadne {}: {}".format(VERSION, ", ".join(done)))
+        if old:
+            print("They were at {}. Commit them so every checkout gets the new scripts.".format(
+                describe(old.values())))
+    else:
+        print("The Ariadne scripts here are already at {}.".format(VERSION))
+    if newer:
+        print("NOTE: {} came from a newer Ariadne and were left alone.".format(", ".join(newer)))
+    return 0
+
+
 # Guarded, because git hooks are shared by every worktree and not all have the record.
 PRE_COMMIT = """#!/bin/sh
 lint="$(git rev-parse --show-toplevel)/.ariadne/bin/area-lint"
@@ -98,7 +208,7 @@ def add_hooks(settings, wanted, script, command):
 
 
 def install_gigacode(root):
-    shutil.copy(GIGACODE_HOOK, os.path.join(root, ".ariadne", "bin", "gigacode-hook"))
+    vendor(GIGACODE_HOOK, os.path.join(root, ".ariadne", "bin", "gigacode-hook"))
     path = os.path.join(root, ".gigacode", "settings.json")
     settings = {}
     if os.path.exists(path):
@@ -123,7 +233,7 @@ def install_gigacode(root):
 
 
 def install_codex(root):
-    shutil.copy(CODEX_HOOK, os.path.join(root, ".ariadne", "bin", "codex-hook"))
+    vendor(CODEX_HOOK, os.path.join(root, ".ariadne", "bin", "codex-hook"))
     path = os.path.join(root, ".codex", "hooks.json")
     data = {}
     if os.path.exists(path):
@@ -151,12 +261,16 @@ def install_codex(root):
 
 def main(argv):
     root = os.path.abspath(argv[0])
+    if "--check" in argv:
+        return check(root)
+    if "--upgrade" in argv:
+        return upgrade(root)
     areas = argv[argv.index("--areas") + 1].rstrip("/") if "--areas" in argv else "docs/areas"
 
     bin_dir = os.path.join(root, ".ariadne", "bin")
     os.makedirs(bin_dir, exist_ok=True)
-    for name in ("area-hook", "area-lint", "area-merge", "area-sync", "areas.py"):
-        shutil.copy(os.path.join(HERE, name), os.path.join(bin_dir, name))
+    for name in BIN:
+        vendor(os.path.join(HERE, name), os.path.join(bin_dir, name))
     with open(os.path.join(root, ".ariadne", ".gitignore"), "w") as f:
         f.write("work/\nruns.jsonl\n")
     if areas != "docs/areas":
@@ -200,7 +314,7 @@ def main(argv):
     if uses_opencode(root, argv):
         plugins = os.path.join(root, ".opencode", "plugins")
         os.makedirs(plugins, exist_ok=True)
-        shutil.copy(OPENCODE_PLUGIN, os.path.join(plugins, "ariadne-area-hook.js"))
+        vendor(OPENCODE_PLUGIN, os.path.join(plugins, "ariadne-area-hook.js"))
         print("Installed the hook for OpenCode: .opencode/plugins/ariadne-area-hook.js")
 
     if uses_gigacode(root, argv):

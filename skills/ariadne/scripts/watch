@@ -525,9 +525,25 @@ def append(path, text):
         f.write(text + "\n")
 
 
+def stale_scripts(root):
+    """The installer's note when the scripts copied into this repository are older than this
+    Ariadne, else an empty string."""
+    install = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "memory", "install")
+    if not os.path.exists(install):
+        return ""
+    try:
+        p = subprocess.run([sys.executable, install, root, "--check"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return p.stdout.strip() if p.returncode == 1 else ""
+
+
 def cmd_start(root, args):
     if not re.match(r"^[\w.-]+$", args.slug):
         sys.exit("watch: the slug may hold letters, digits, '.', '_' and '-' only")
+    stale = stale_scripts(root)
+    if stale:
+        print(stale)
     folder = os.path.join(root, ".ariadne", "work", args.slug)
     os.makedirs(folder, exist_ok=True)
     ignore = os.path.join(root, ".ariadne", ".gitignore")

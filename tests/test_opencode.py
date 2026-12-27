@@ -6,6 +6,7 @@ OpenCode 2 do. Those tests need Node.js and are skipped without it.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -323,7 +324,7 @@ class MemoryInstallCase(unittest.TestCase):
         out = self.install("--opencode")
         self.assertIn("OpenCode", out)
         with open(self.vendored()) as f, open(PLUGIN) as g:
-            self.assertEqual(f.read(), g.read())
+            self.assertEqual(re.sub(r"(#|//) Ariadne-Version: \S+\n", "", f.read(), count=1), g.read())
 
     def test_opencode_config_is_detected(self):
         with open(os.path.join(self.root, "opencode.json"), "w") as f:

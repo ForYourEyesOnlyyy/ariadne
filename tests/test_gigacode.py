@@ -6,6 +6,7 @@ tool names), the way GigaCode runs a command hook: JSON on stdin, the session fo
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -319,7 +320,7 @@ class MemoryInstallCase(unittest.TestCase):
         hooks = self.settings()["hooks"]
         self.assertEqual([len(hooks[e]) for e in ("PreToolUse", "PostToolUse", "SessionStart")], [1, 1, 1])
         with open(os.path.join(self.root, ".ariadne", "bin", "gigacode-hook")) as f, open(HOOK) as g:
-            self.assertEqual(f.read(), g.read())
+            self.assertEqual(re.sub(r"(#|//) Ariadne-Version: \S+\n", "", f.read(), count=1), g.read())
 
     def test_gigacode_config_is_detected_and_kept(self):
         os.makedirs(os.path.join(self.root, ".gigacode"))

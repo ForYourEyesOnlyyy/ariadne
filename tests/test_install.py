@@ -8,9 +8,13 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INSTALL = os.path.join(ROOT, "memory", "install")
+WATCH = os.path.join(ROOT, "skills", "ariadne", "scripts", "watch")
+with open(os.path.join(ROOT, ".claude-plugin", "plugin.json")) as _f:
+    VERSION = json.load(_f)["version"]
+BIN = ("area-hook", "area-lint", "area-merge", "area-sync", "areas.py")
 
 
-class InstallCase(unittest.TestCase):
+class InstallBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
@@ -36,6 +40,9 @@ class InstallCase(unittest.TestCase):
             hooks = json.load(f)["hooks"]
         return [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
 
+
+
+class InstallCase(InstallBase):
     def test_fresh_install(self):
         self.install()
         for rel in (".ariadne/bin/area-hook", ".ariadne/bin/area-lint", ".ariadne/bin/areas.py",
@@ -190,3 +197,83 @@ class InstallCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UpgradeCase(InstallBase):
+    def run_install(self, *args):
+        return subprocess.run([sys.executable, INSTALL, self.root, *args], capture_output=True, text=True)
+
+    def restamp(self, rel, version, body_extra=""):
+        text = self.read(rel)
+        text = text.replace("Ariadne-Version: " + VERSION, "Ariadne-Version: " + version if version else "")
+        with open(self.path(rel), "w") as f:
+            f.write(text + body_extra)
+
+    def test_every_copied_script_names_its_version_and_still_runs(self):
+        self.install("--opencode", "--codex", "--gigacode")
+        for rel in [".ariadne/bin/" + n for n in BIN + ("codex-hook", "gigacode-hook")] + [
+                ".opencode/plugins/ariadne-area-hook.js"]:
+            self.assertIn("Ariadne-Version: " + VERSION, self.read(rel)[:300], rel)
+        self.assertTrue(self.read(".ariadne/bin/area-hook").startswith("#!/usr/bin/env python3\n"))
+        lint = subprocess.run([sys.executable, self.path(".ariadne/bin/area-lint"), "--root", self.root])
+        self.assertEqual(lint.returncode, 0)
+
+    def test_check_is_quiet_when_current_and_names_older_scripts(self):
+        self.install()
+        p = self.run_install("--check")
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+        self.restamp(".ariadne/bin/area-hook", "1.0.0")
+        self.restamp(".ariadne/bin/area-lint", None)
+        p = self.run_install("--check")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn(".ariadne/bin/area-hook, .ariadne/bin/area-lint", p.stdout)
+        self.assertIn("1.0.0, unstamped", p.stdout)
+        self.assertIn("--upgrade", p.stdout)
+
+    def test_upgrade_refreshes_scripts_and_nothing_else(self):
+        self.install()
+        with open(self.path("docs/areas/INDEX.md"), "a") as f:
+            f.write("| [cli](cli.md) | output | src/cli.py |\n")
+        settings, index = self.read(".claude/settings.json"), self.read("docs/areas/INDEX.md")
+        self.restamp(".ariadne/bin/area-hook", "1.0.0", body_extra="# stale\n")
+        os.remove(self.path(".ariadne/bin/area-merge"))
+        p = self.run_install("--upgrade")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn(".ariadne/bin/area-hook", p.stdout)
+        self.assertIn(".ariadne/bin/area-merge", p.stdout)
+        self.assertNotIn("# stale", self.read(".ariadne/bin/area-hook"))
+        self.assertIn("Ariadne-Version: " + VERSION, self.read(".ariadne/bin/area-hook"))
+        self.assertTrue(os.path.exists(self.path(".ariadne/bin/area-merge")))
+        self.assertFalse(os.path.exists(self.path(".ariadne/bin/codex-hook")))
+        self.assertFalse(os.path.exists(self.path(".opencode")))
+        self.assertEqual(self.read(".claude/settings.json"), settings)
+        self.assertEqual(self.read("docs/areas/INDEX.md"), index)
+        self.assertEqual(self.run_install("--check").returncode, 0)
+
+    def test_upgrade_refreshes_adapters_already_installed(self):
+        self.install("--opencode")
+        self.restamp(".opencode/plugins/ariadne-area-hook.js", None, body_extra="// stale\n")
+        self.assertIn("ariadne-area-hook.js", self.run_install("--upgrade").stdout)
+        self.assertNotIn("// stale", self.read(".opencode/plugins/ariadne-area-hook.js"))
+
+    def test_upgrade_leaves_a_newer_script_alone(self):
+        self.install()
+        self.restamp(".ariadne/bin/area-lint", "99.0.0", body_extra="# mine\n")
+        p = self.run_install("--upgrade")
+        self.assertIn("newer", p.stdout)
+        self.assertIn("# mine", self.read(".ariadne/bin/area-lint"))
+
+    def test_upgrade_needs_an_install(self):
+        p = self.run_install("--upgrade")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("ACTION", p.stdout)
+
+    def test_starting_a_run_warns_about_old_scripts(self):
+        self.install()
+        with open(self.path(".ariadne/config.yaml"), "w") as f:
+            f.write("watch: off\nnotes: off\n")
+        start = lambda slug: subprocess.run([sys.executable, WATCH, "--repo", self.root, "start", slug, "--mode", "quick",
+                                             "--request", "x"], capture_output=True, text=True).stdout
+        self.assertNotIn("NOTE", start("one"))
+        self.restamp(".ariadne/bin/area-hook", "1.0.0")
+        self.assertIn("older than the installed Ariadne", start("two"))

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Keeping copied scripts current
+- Every script `install` copies into a repository (`.ariadne/bin/*`, the OpenCode plugin, the Codex and GigaCode hooks) now carries an `Ariadne-Version:` line naming the Ariadne it came from.
+- `install <repo> --check` lists the copied scripts that are older than the installed Ariadne, or carry no version, and exits 1 if there are any.
+- `install <repo> --upgrade` rewrites those scripts in place and adds helpers `.ariadne/bin` gained since. It adds no adapter the repository did not have, leaves a script from a newer Ariadne alone, and touches no record, setting or git hook.
+- `watch start` runs the check, so a pipeline run prints a `NOTE:` when the repository's scripts are behind. The agent raises it in the brief and runs the upgrade only once the user agrees.
+
+Upgrading
+- Scripts copied before this release have no version line, so `--check` reports them all as unstamped until the first `--upgrade`.
+
 Shell writes are guarded too
 - The pre-edit hook now also holds Bash commands that write into an area: `>` and `>>` redirects, `tee`, `sed -i`, `perl -i`, `mv`, `cp`, `install`, `ln`, `rm`, `touch`, `truncate` and `dd of=`, including inside `bash -c '...'` and after a `cd` in the same command. Globs are expanded and a folder counts as the files in it. A command that only reads, or writes outside every area, passes untouched, as do paths built from variables, which cannot be known before the command runs.
 - In OpenCode the plugin does the same for the `bash` tool, honouring its `workdir`.

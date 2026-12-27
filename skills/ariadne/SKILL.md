@@ -81,7 +81,7 @@ Light mode opens no run. Once quick or full is chosen, pick a short slug for the
 
     python3 SKILL/scripts/watch start <slug> --mode <quick|full> --request "<the request, under 80 characters>"
 
-It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, as the brief's last line. Then mark each step with `python3 SKILL/scripts/watch step <slug> <step>` before you start its work, not after:
+It creates `.ariadne/work/<slug>/ledger.md`, starts a local page that follows the run, and prints its URL. Give the user the URL once, as the brief's last line. If it prints a `NOTE:` that the repository's Ariadne scripts are older than the installed Ariadne, say so in the brief's `Open:` line. Run the `--upgrade` command it gives only once the user agrees, and commit the refreshed scripts on their own. Then mark each step with `python3 SKILL/scripts/watch step <slug> <step>` before you start its work, not after:
 
 - Quick: `brief` when you send the brief, `grill` if the user asks to be grilled; once the answer comes, `test` before you write the failing test and `build` before you make it pass; `checks` at 3, `record` at 4, `done` after the run log line.
 - Full: `brief`, `clarify` for any further round of questions or `grill` before the first question of a grilling, `note`, `check`, `approval` when you ask for it, `execute` before the first wave, `record`, `final-review`, and `done` after the run log line.
