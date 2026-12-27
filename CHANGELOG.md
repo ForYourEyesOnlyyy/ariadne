@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-27)
+
+Light mode
+- A third mode below quick, for a couple of lines in one or two source files plus tests: at most two source files and about 20 changed lines, tests not counted, with no public interface, schema, config or dependency change and nothing that touches security-relevant code, concurrency or stored data. Ariadne steps aside except for the record: no brief, run folder, ledger, progress page or change note (`references/light.md`).
+- The area hook stays on, so the decisions of any area the edit touches are still shown before it lands. An entry the change only makes untrue is updated in the same commit; a reversal is a conflict, and an agreed override continues in quick mode.
+- The agent runs the tests covering the touched files, commits, and replies in one line ending `updated <id> in <area file>` or `no decision affected`. The run log gets a `"mode":"light"` line.
+- An edit that grows past the limit, or a failing test that can't be fixed within it, stops, keeps its changes uncommitted, and continues as a quick run. "light", "quick" or "full" picks the mode outright.
+
+Shell writes are guarded too
+- The pre-edit hook now also holds Bash commands that write into an area: `>` and `>>` redirects, `tee`, `sed -i`, `perl -i`, `mv`, `cp`, `install`, `ln`, `rm`, `touch`, `truncate` and `dd of=`, including inside `bash -c '...'` and after a `cd` in the same command. Globs are expanded and a folder counts as the files in it. A command that only reads, or writes outside every area, passes untouched, as do paths built from variables, which cannot be known before the command runs.
+- In OpenCode the plugin does the same for the `bash` tool, honouring its `workdir`.
+- The Claude Code matcher is now `Edit|Write|MultiEdit|NotebookEdit|Bash`, in the plugin and in the template. Running `install` again updates an older registration in `.claude/settings.json`.
+
+Edits in worktrees and subfolders are guarded
+- The hook checks each file against the record of the checkout it is in, not of the folder the session started in. A wave's tasks edit in worktrees, and until now none of those edits was shown a decision. In a worktree without a record, the main checkout's applies. Codex, GigaCode and OpenCode get the same.
+- A session started below the repository's root finds the record.
+- The plugin's copy of the hook, and the Codex, GigaCode and OpenCode checkout copies, stand aside only when the repository's own copy is registered and its script is there. In Claude Code it must also be registered in the folder the session started in, since Claude Code reads no other.
 
 Keeping copied scripts current
 - Every script `install` copies into a repository (`.ariadne/bin/*`, the OpenCode plugin, the Codex and GigaCode hooks) now carries an `Ariadne-Version:` line naming the Ariadne it came from.
@@ -8,35 +24,33 @@ Keeping copied scripts current
 - `install <repo> --upgrade` rewrites those scripts in place and adds helpers `.ariadne/bin` gained since. It adds no adapter the repository did not have, leaves a script from a newer Ariadne alone, and touches no record, setting or git hook.
 - `watch start` runs the check, so a pipeline run prints a `NOTE:` when the repository's scripts are behind. The agent raises it in the brief and runs the upgrade only once the user agrees.
 
-Upgrading
-- Scripts copied before this release have no version line, so `--check` reports them all as unstamped until the first `--upgrade`.
-
-Shell writes are guarded too
-- The pre-edit hook now also holds Bash commands that write into an area: `>` and `>>` redirects, `tee`, `sed -i`, `perl -i`, `mv`, `cp`, `install`, `ln`, `rm`, `touch`, `truncate` and `dd of=`, including inside `bash -c '...'` and after a `cd` in the same command. Globs are expanded and a folder counts as the files in it. A command that only reads, or writes outside every area, passes untouched, as do paths built from variables, which cannot be known before the command runs.
-- In OpenCode the plugin does the same for the `bash` tool, honouring its `workdir`.
-- The Claude Code matcher is now `Edit|Write|MultiEdit|NotebookEdit|Bash`, in the plugin and in the template. Running `install` again updates an older registration in `.claude/settings.json`.
-
 Seen state in the repository
 - What each session has read is kept in `.ariadne/state/seen/` instead of the system temp folder, so it survives the temp folder being cleared and stays with the repository. The folder ignores itself in git, and sessions untouched for two weeks are dropped. `ARIADNE_STATE_DIR` still overrides the location.
-
-Upgrading
-- Run `install` again in an onboarded repository to get the new hook and matcher.
-
-Known limits
-- Writes made by a program the hook cannot read, such as `python -c`, a script, `git checkout -- file` or `git mv`, are not guarded. Codex and GigaCode still guard only their patch and edit tools.
+- The worktrees of a repository share the main checkout's, so a compaction clears them together.
 
 Continuous integration
 - GitHub Actions runs the test suite on every pull request and push to `main`: Python 3.9 (what macOS ships as `python3`) on Ubuntu 24.04, and Python 3.14 on the latest Ubuntu and macOS, with Node.js for the OpenCode plugin tests.
 - The Codex role-file checks skip on Python before 3.11, which has no `tomllib`. The hooks themselves still run on 3.9.
 
-Fixed
-- The progress page could show a wave that hit its fix limit as passed instead of stopped, when a clean review from before the fixes was still the latest of its kind. Only reviews with findings decide now. This also made a progress-page test fail at random.
+License
+- Ariadne is under the MIT license.
 
-Light mode
-- A third mode below quick, for a couple of lines in one or two source files plus tests: at most two source files and about 20 changed lines, tests not counted, with no public interface, schema, config or dependency change and nothing that touches security-relevant code, concurrency or stored data. Ariadne steps aside except for the record: no brief, run folder, ledger, progress page or change note (`references/light.md`).
-- The area hook stays on, so the decisions of any area the edit touches are still shown before it lands. An entry the change only makes untrue is updated in the same commit; a reversal is a conflict, and an agreed override continues in quick mode.
-- The agent runs the tests covering the touched files, commits, and replies in one line ending `updated <id> in <area file>` or `no decision affected`. The run log gets a `"mode":"light"` line.
-- An edit that grows past the limit, or a failing test that can't be fixed within it, stops, keeps its changes uncommitted, and continues as a quick run. "light", "quick" or "full" picks the mode outright.
+Fixed
+- A checkout without the hook script had its edits refused, because Python exits 2 when it cannot open a file and 2 is how a hook blocks a call. Every registered command now checks for its script first.
+- Running `install` again keeps `.ariadne/config.yaml`. With `--areas` it replaced the file, dropping `models:` and `watch:`; without it, it started a second record in `docs/areas` for a repository that keeps its own elsewhere. Lines added to `.ariadne/.gitignore` stay too.
+- Full mode committed the approved note before it made the branch, so the note could land on `main`. Every mode now gets on a branch before its first commit, unless the project commits straight to `main`.
+- The reviewer agent's frontmatter was not valid YAML, so a strict parser refused it. A test checks every agent and skill.
+- The progress page could show a wave that hit its fix limit as passed instead of stopped, when a clean review from before the fixes was still the latest of its kind. Only reviews with findings decide now. This also made a progress-page test fail at random.
+- `watch start` could say the page did not start on a Mac, because Python looked up the server's name first and that took longer than the wait. It no longer looks it up.
+- The README said the hook checks before every edit. It holds the first edit in each area, once per session.
+
+Upgrading
+- Run `install` again in a repository onboarded before this release. It refreshes the scripts and updates the hook's matcher and commands in the settings; `--upgrade` refreshes the scripts only.
+- In Codex, trust the changed hooks again with `/hooks`. If you installed from a checkout, rerun `codex/install` or `gigacode/install`.
+- Scripts copied before this release have no version line, so `--check` reports them all as unstamped until the first `--upgrade`.
+
+Known limits
+- Writes made by a program the hook cannot read, such as `python -c`, a script, `git checkout -- file` or `git mv`, are not guarded. Codex and GigaCode still guard only their patch and edit tools.
 
 ## 1.3.0 (2026-12-08)
 
