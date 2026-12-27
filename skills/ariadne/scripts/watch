@@ -204,7 +204,8 @@ def wave_state(n, tasks, agents, based, design, moved_on=False):
             status = "fixing"
         elif any(a.get("blocker") or a.get("warning") for a in latest.values()):
             status = "stopped" if len(fixes) >= 2 and all(
-                (a.get("start") or "") >= (fixes[-1].get("end") or "") for a in latest.values()) else "fixing"
+                (a.get("start") or "") >= (fixes[-1].get("end") or "")
+                for a in latest.values() if a.get("blocker") or a.get("warning")) else "fixing"
         else:
             status = "passed"
     elif based or any(t["status"] != "pending" for t in out_tasks):
