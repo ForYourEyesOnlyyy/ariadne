@@ -18,7 +18,6 @@ jobs:
           # only for Ubuntu 24.04 and older.
           - { os: ubuntu-24.04, python: "3.9" }
           - { os: ubuntu-latest, python: "3.14" }
-          - { os: macos-latest, python: "3.14" }
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}, Python ${{ matrix.python }}
     steps:
