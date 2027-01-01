@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 (2026-12-27)
+## 1.4.0 (2027-01-01)
 
 Light mode
 - A third mode below quick, for a couple of lines in one or two source files plus tests: at most two source files and about 20 changed lines, tests not counted, with no public interface, schema, config or dependency change and nothing that touches security-relevant code, concurrency or stored data. Ariadne steps aside except for the record: no brief, run folder, ledger, progress page or change note (`references/light.md`).
